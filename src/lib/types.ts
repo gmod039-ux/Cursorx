@@ -126,3 +126,21 @@ export interface BackupRecord {
   reason?: string;
   scheme: CursorScheme;
 }
+
+/** Preview-ready view of an installed pack. */
+export interface PackPreview {
+  id: string;
+  name: string;
+  version: string;
+  description?: string;
+  slots: PreviewSlot[];
+}
+
+/** One mapped slot inside a pack preview. */
+export interface PreviewSlot {
+  slot: string;
+  /** absolute path to the cursor file, if it still exists */
+  file?: string;
+  name: string;
+  size: number;
+}

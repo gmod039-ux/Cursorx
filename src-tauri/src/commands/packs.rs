@@ -1,11 +1,54 @@
+use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use tauri::State;
 
-use crate::domain::pack::{CursorPack, PackId};
-use crate::error::CmdResult;
+use crate::domain::pack::{CursorPack, PackId, PackPreview, PreviewSlot};
+use crate::error::{not_found_err, CmdResult};
 use crate::storage::{Store, packs};
+
+/// Returns a preview-ready view of a pack with resolved absolute file paths.
+#[tauri::command]
+pub async fn get_pack_preview(
+    store: State<'_, Arc<Store>>,
+    id: String,
+) -> CmdResult<PackPreview> {
+    let pack_id = PackId(id);
+    let pack = store
+        .get_pack(&pack_id)
+        .ok_or_else(|| not_found_err("cursor pack not found"))?;
+
+    let mut slots = Vec::with_capacity(pack.scheme.entries.len());
+    for entry in &pack.scheme.entries {
+        let resolved = entry.file.as_ref().map(|f| store.resolve_pack_file(&pack, f));
+        let (file, name, size) = match &resolved {
+            Some(p) if p.exists() => {
+                let name = p
+                    .file_name()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let size = fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+                (Some(p.to_string_lossy().into_owned()), name, size)
+            }
+            _ => (None, String::new(), 0),
+        };
+        slots.push(PreviewSlot {
+            slot: entry.slot.0.clone(),
+            file,
+            name,
+            size,
+        });
+    }
+
+    Ok(PackPreview {
+        id: pack.id.0.clone(),
+        name: pack.name.clone(),
+        version: pack.version.clone(),
+        description: pack.description.clone(),
+        slots,
+    })
+}
 
 /// Imports a cursor pack from an unpacked folder, validating and copying
 /// its cursor files, then installing it as a new pack.

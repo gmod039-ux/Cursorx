@@ -7,6 +7,7 @@ import type {
   BridgeResult,
   CursorPack,
   CursorPreset,
+  PackPreview,
   PlatformInfo,
 } from "./types";
 
@@ -115,6 +116,10 @@ export function installPackFromZip(path: string): Promise<BridgeResult<CursorPac
 
 export function deletePack(id: string): Promise<BridgeResult<null>> {
   return invokeCommand<null>("delete_pack", { id });
+}
+
+export function getPackPreview(id: string): Promise<BridgeResult<PackPreview>> {
+  return invokeCommand<PackPreview>("get_pack_preview", { id });
 }
 
 /* --- Apply & backups ---------------------------------------------- */

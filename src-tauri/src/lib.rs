@@ -69,6 +69,7 @@ pub fn run() {
             commands::packs::install_pack_from_folder,
             commands::packs::install_pack_from_zip,
             commands::packs::delete_pack,
+            commands::packs::get_pack_preview,
             commands::apply::apply_pack,
             commands::apply::restore_defaults,
             commands::apply::list_backups,

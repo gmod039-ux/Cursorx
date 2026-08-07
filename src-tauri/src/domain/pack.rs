@@ -55,3 +55,30 @@ pub struct CursorPack {
     /// Slot → file mapping, files relative to the pack directory.
     pub scheme: CursorScheme,
 }
+
+/// Preview-ready view of an installed pack, with file paths resolved to
+/// absolute locations and per-slot file metadata for the frontend.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackPreview {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    pub slots: Vec<PreviewSlot>,
+}
+
+/// One mapped slot inside a [`PackPreview`].
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewSlot {
+    pub slot: String,
+    /// Absolute path to the cursor file, if it still exists.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// Cursor file name (for display).
+    pub name: String,
+    /// File size in bytes.
+    pub size: u64,
+}
