@@ -82,6 +82,7 @@ pub fn unsupported(operation: &str) -> AppError {
         AppErrorCode::UnsupportedPlatform,
         format!("{operation} is not supported on this platform"),
     )
+    .with_hint("Open Settings → Platform for guidance on what this system can do.")
 }
 
 /// Outcome of a mutating operation (apply / restore), reported to the UI.

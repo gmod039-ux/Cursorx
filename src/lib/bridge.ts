@@ -7,7 +7,9 @@ import type {
   BridgeResult,
   CursorPack,
   CursorPreset,
+  Diagnostics,
   ImportOutcome,
+  OriginalMeta,
   PackPreview,
   PlatformInfo,
 } from "./types";
@@ -36,6 +38,7 @@ function normalizeError(error: unknown): BridgeError {
       code: String(e.code),
       message: String(e.message),
       detail: e.detail !== undefined ? String(e.detail) : undefined,
+      hint: e.hint !== undefined ? String(e.hint) : undefined,
     };
   }
   return {
@@ -204,4 +207,24 @@ export function openAccessibilitySettings(): Promise<BridgeResult<null>> {
 /** Reveals the CursorX data folder in the system file manager. */
 export function openDataFolder(): Promise<BridgeResult<null>> {
   return invokeCommand<null>("open_data_folder");
+}
+
+/* --- Originals (built-in collection) -------------------------------- */
+
+/**
+ * Installs a built-in "CursorX Originals" pack from generated cursor files.
+ * `files` maps a system slot to the raw `.cur` payload bytes.
+ */
+export function installOriginalPack(
+  origin: OriginalMeta,
+  files: Record<string, number[]>,
+): Promise<BridgeResult<ImportOutcome>> {
+  return invokeCommand<ImportOutcome>("install_original_pack", { origin, files });
+}
+
+/* --- Diagnostics ---------------------------------------------------- */
+
+/** Returns a full runtime health snapshot for the Settings page. */
+export function getDiagnostics(): Promise<BridgeResult<Diagnostics>> {
+  return invokeCommand<Diagnostics>("get_diagnostics");
 }

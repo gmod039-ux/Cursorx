@@ -6,25 +6,6 @@
 
 export type TargetPlatform = "windows" | "macos" | "linux" | "unknown";
 
-export interface PlatformCapabilities {
-  supportsSystemCursor: boolean;
-  supportsRestoreDefaults: boolean;
-  supportsPreview: boolean;
-  supportsImport: boolean;
-  supportsPresets: boolean;
-}
-
-export interface PlatformInfo {
-  platform: TargetPlatform;
-  /** e.g. "Windows 11 Pro" or "macOS 15.0" */
-  osLabel: string;
-  /** true when the current platform can apply system cursors globally */
-  supportsSystemCursor: boolean;
-  capabilities: PlatformCapabilities;
-  /** human-readable limitation description for unsupported platforms */
-  limitation?: string;
-}
-
 /** One slot entry in an OS cursor scheme (frontend mirror of CursorSchemeEntry). */
 export interface CursorSchemeEntry {
   slot: string;
@@ -42,19 +23,88 @@ export interface BridgeError {
   message: string;
   /** optional underlying OS error string, for logging/UI detail */
   detail?: string;
+  /** plain-language fix a normal user can act on */
+  hint?: string;
 }
 
-export type BridgeResult<T> =
-  | { ok: true; data: T }
-  | { ok: false; error: BridgeError };
+/** Rarity tier for CursorX Originals, game-cosmetic style. */
+export type Rarity = "common" | "rare" | "epic" | "legendary";
+
+/** Actionable, plain-language guidance surfaced next to apply actions. */
+export interface PlatformGuidance {
+  title: string;
+  message: string;
+  steps: string[];
+  actionLabel?: string;
+}
+
+export interface PlatformCapabilities {
+  supportsSystemCursor: boolean;
+  supportsRestoreDefaults: boolean;
+  supportsPreview: boolean;
+  supportsImport: boolean;
+  supportsPresets: boolean;
+}
+
+export interface PlatformInfo {
+  platform: TargetPlatform;
+  /** e.g. "Windows 11 Pro" or "macOS 15.0" */
+  osLabel: string;
+  /** true when the current platform can apply system cursors globally */
+  supportsSystemCursor: boolean;
+  capabilities: PlatformCapabilities;
+  /** human-readable limitation description for unsupported platforms */
+  limitation?: string;
+  /** guidance for applying cursors on this platform (works, doesn't, fixes) */
+  applyGuidance?: PlatformGuidance;
+}
+
+/** Provenance metadata for a "CursorX Originals" pack. */
+export interface PackOrigin {
+  slug: string;
+  collection: string;
+  category: string;
+  rarity: Rarity;
+  /** artwork key used to render the pack preview */
+  art: string;
+}
+
+/** Metadata the frontend sends when installing an original pack. */
+export interface OriginalMeta {
+  slug: string;
+  name: string;
+  version: string;
+  description: string;
+  category: string;
+  rarity: Rarity;
+  art: string;
+}
+
+/** Full runtime health snapshot, surfaced on the Settings page. */
+export interface Diagnostics {
+  platform: PlatformInfo;
+  provider: string;
+  dataDir: string;
+  packCount: number;
+  originalCount: number;
+  presetCount: number;
+  backupCount: number;
+  activePackName?: string;
+  settings: AppSettings;
+  warnings: string[];
+}
 
 /* ------------------------------------------------------------------ */
 /* Storage layer models (mirror `src-tauri/src/domain`)               */
 /* ------------------------------------------------------------------ */
 
+export type BridgeResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: BridgeError };
+
 /** Provenance of an installed cursor pack. */
 export interface PackSource {
-  kind: "folder" | "archive";
+  kind: "folder" | "archive" | "original";
   /** original folder or archive path the pack was imported from */
   path: string;
 }
@@ -77,6 +127,8 @@ export interface CursorPack {
   favorite: boolean;
   /** timestamp of the last apply, if ever */
   lastUsedAt?: number;
+  /** provenance metadata for packs from the CursorX Originals collection */
+  origin?: PackOrigin;
 }
 
 /** Outcome of a pack import, including validation and duplicate detection. */

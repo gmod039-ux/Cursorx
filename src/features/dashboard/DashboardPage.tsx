@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import {
   Monitor,
@@ -14,6 +14,7 @@ import {
   AlertTriangle,
   MousePointer2,
   Clock,
+  Sparkles,
 } from "lucide-react";
 import { useAppStore } from "@/store";
 import { useNavigationStore } from "@/store/navigation";
@@ -23,6 +24,8 @@ import { Button } from "@/components/ui/button";
 import { CursorXLogo } from "@/components/CursorXLogo";
 import { formatDateTime, formatRelativeTime } from "@/lib/utils";
 import type { BridgeError, CursorPack } from "@/lib/types";
+import { ORIGINAL_PACKS } from "@/features/originals/catalog";
+import { OriginalCard } from "@/features/originals/OriginalCard";
 
 const stagger = {
   hidden: {},
@@ -131,6 +134,27 @@ export function DashboardPage() {
 
   const activePack = packs.find((p) => p.id === settings?.lastActivePackId) ?? null;
   const supportsApply = platform?.supportsSystemCursor ?? false;
+
+  const installedBySlug = useMemo(() => {
+    const map = new Map<string, CursorPack>();
+    for (const p of packs) {
+      if (p.origin?.slug) map.set(p.origin.slug, p);
+    }
+    return map;
+  }, [packs]);
+
+  const featuredOriginals = useMemo(
+    () =>
+      ORIGINAL_PACKS.filter((p) => p.popular)
+        .sort((a, b) => b.releasedAt - a.releasedAt)
+        .slice(0, 4),
+    [],
+  );
+
+  const newOriginals = useMemo(
+    () => [...ORIGINAL_PACKS].sort((a, b) => b.releasedAt - a.releasedAt).slice(0, 4),
+    [],
+  );
 
   async function handleRestoreDefaults() {
     setRestoring(true);
@@ -282,6 +306,68 @@ export function DashboardPage() {
             </div>
           </CardContent>
         </Card>
+      </motion.div>
+
+      {/* CursorX Originals — featured collection */}
+      <motion.div variants={fadeUp} className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center gap-2">
+              <Sparkles className="size-4 text-accent-300" />
+              <h2 className="text-[15px] font-semibold tracking-tight text-fg-100">
+                CursorX Originals
+              </h2>
+              <Badge variant="accent">{ORIGINAL_PACKS.length} designs</Badge>
+            </div>
+            <p className="text-[12px] text-fg-500">
+              A premium built-in collection — install, collect, and apply curated designs.
+            </p>
+          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="gap-1.5 text-fg-400"
+            onClick={() => setView("originals")}
+          >
+            Browse collection <ArrowRight className="size-4" />
+          </Button>
+        </div>
+
+        {/* Featured picks */}
+        <div className="flex flex-col gap-2">
+          <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-fg-500">
+            Featured
+          </span>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            {featuredOriginals.map((def) => (
+              <OriginalCard
+                key={def.id}
+                pack={def}
+                compact
+                installed={installedBySlug.get(def.id)}
+                onOpenDetail={() => setView("originals")}
+              />
+            ))}
+          </div>
+        </div>
+
+        {/* New releases */}
+        <div className="flex flex-col gap-2">
+          <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-fg-500">
+            New releases
+          </span>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            {newOriginals.map((def) => (
+              <OriginalCard
+                key={def.id}
+                pack={def}
+                compact
+                installed={installedBySlug.get(def.id)}
+                onOpenDetail={() => setView("originals")}
+              />
+            ))}
+          </div>
+        </div>
       </motion.div>
 
       {/* Recent packs */}

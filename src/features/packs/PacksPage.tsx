@@ -12,6 +12,7 @@ import {
   Clock,
   LayoutGrid,
   ArrowDownWideNarrow,
+  Sparkles,
 } from "lucide-react";
 import { useAppStore } from "@/store";
 import { useNavigationStore } from "@/store/navigation";
@@ -23,6 +24,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select } from "@/components/ui/select";
+import { RarityBadge } from "@/components/RarityBadge";
+import { OriginalArt } from "@/features/originals/art";
 import {
   Dialog,
   DialogContent,
@@ -94,8 +97,14 @@ function PackCard({ pack }: { pack: CursorPack }) {
         <CardContent className="flex flex-1 flex-col gap-4 p-5">
           <div className="flex items-start justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
-              <div className="relative flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent-500/15 ring-1 ring-inset ring-accent-500/20">
-                <MousePointer2 className="size-5 text-accent-300" />
+              <div className="relative flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-accent-500/15 ring-1 ring-inset ring-accent-500/20">
+                {pack.origin ? (
+                  <div className="flex size-full items-center justify-center bg-bg-800/40">
+                    <OriginalArt art={pack.origin.art} className="size-9" />
+                  </div>
+                ) : (
+                  <MousePointer2 className="size-5 text-accent-300" />
+                )}
                 {isActive && (
                   <span className="absolute -right-1 -top-1 size-2.5 rounded-full bg-success ring-2 ring-bg-900" />
                 )}
@@ -130,15 +139,24 @@ function PackCard({ pack }: { pack: CursorPack }) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <Badge variant={pack.source.kind === "archive" ? "info" : "default"}>
-              {pack.source.kind === "archive" ? (
-                <FileArchive className="size-3" />
-              ) : (
-                <FolderOpen className="size-3" />
-              )}
-              {pack.source.kind}
-            </Badge>
+          <div className="flex flex-wrap items-center gap-2">
+            {pack.origin ? (
+              <>
+                <Badge variant="accent">
+                  <Sparkles className="size-3" /> Originals
+                </Badge>
+                <RarityBadge rarity={pack.origin.rarity} />
+              </>
+            ) : (
+              <Badge variant={pack.source.kind === "archive" ? "info" : "default"}>
+                {pack.source.kind === "archive" ? (
+                  <FileArchive className="size-3" />
+                ) : (
+                  <FolderOpen className="size-3" />
+                )}
+                {pack.source.kind}
+              </Badge>
+            )}
             {pack.lastUsedAt && (
               <Badge variant="default">
                 <Clock className="size-3" /> used {formatRelativeTime(pack.lastUsedAt)}

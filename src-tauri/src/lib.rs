@@ -81,6 +81,8 @@ pub fn run() {
             commands::apply::list_backups,
             commands::apply::restore_backup,
             commands::apply::delete_backup,
+            commands::originals::install_original_pack,
+            commands::diagnostics::get_diagnostics,
             commands::presets::create_preset_from_current,
             commands::presets::create_preset_from_pack,
             commands::presets::update_preset_name,

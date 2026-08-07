@@ -11,6 +11,9 @@ pub struct AppError {
     pub message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    /// Plain-language fix a normal user can act on, surfaced as a hint.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
 }
 
 impl AppError {
@@ -19,6 +22,7 @@ impl AppError {
             code,
             message: message.into(),
             detail: None,
+            hint: None,
         }
     }
 
@@ -26,14 +30,19 @@ impl AppError {
         self.detail = Some(detail.into());
         self
     }
+
+    pub fn with_hint(mut self, hint: impl Into<String>) -> Self {
+        self.hint = Some(hint.into());
+        self
+    }
 }
 
 /// Machine-readable error codes used by the UI to branch behaviour.
 ///
 /// This is part of the stable wire contract shared with the frontend. Some
-/// variants (`InvalidCursorFile`, `ApplyFailed`) are only ever constructed by
-/// the Windows provider, so the analyzer is told not to flag them when
-/// compiling on another platform.
+/// variants (`InvalidCursorFile`, `ApplyFailed`, `PermissionDenied`) are only
+/// ever constructed by specific platform providers, so the analyzer is told
+/// not to flag them when compiling on another platform.
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 #[allow(dead_code)]
@@ -47,6 +56,7 @@ pub enum AppErrorCode {
     Database,
     NotFound,
     InvalidArgument,
+    PermissionDenied,
 }
 
 impl std::fmt::Display for AppErrorCode {

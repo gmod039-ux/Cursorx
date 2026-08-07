@@ -8,10 +8,12 @@ import {
   Bookmark,
   Settings,
   Info,
+  Sparkles,
 } from "lucide-react";
 
 export type ViewId =
   | "dashboard"
+  | "originals"
   | "packs"
   | "preview"
   | "import"
@@ -28,6 +30,7 @@ export interface NavItem {
 
 export const NAV_ITEMS: NavItem[] = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { id: "originals", label: "CursorX Originals", icon: Sparkles },
   { id: "packs", label: "Installed Packs", icon: MousePointer2 },
   { id: "preview", label: "Preview", icon: Eye },
   { id: "import", label: "Import", icon: FolderDown },

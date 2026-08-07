@@ -15,6 +15,7 @@ use zip::ZipArchive;
 
 use crate::domain::cursor::{CursorScheme, CursorSchemeEntry, CursorSlotId};
 use crate::domain::now_ms;
+use crate::domain::original::{OriginalMeta, PackOrigin};
 use crate::domain::pack::{CursorPack, ImportOutcome, PackId, PackSource};
 use crate::error::{AppError, AppErrorCode, CmdResult};
 use crate::storage::Store;
@@ -122,6 +123,137 @@ pub fn resolve_scheme(store: &Store, pack: &CursorPack) -> CursorScheme {
         });
     }
     CursorScheme { entries }
+}
+
+// ---------------------------------------------------------------------
+// Originals (built-in collection)
+// ---------------------------------------------------------------------
+
+/// Installs a generated "CursorX Originals" pack.
+///
+/// The frontend rasterizes each design to a `.cur` payload and sends the
+/// `slot → bytes` map alongside its metadata. This validates the payloads,
+/// writes them into a fresh pack directory, and persists the pack exactly
+/// like an imported one so apply/preview/favorites all work unchanged.
+pub fn install_original(
+    store: &Store,
+    meta: &OriginalMeta,
+    files: &HashMap<String, Vec<u8>>,
+) -> CmdResult<ImportOutcome> {
+    if files.is_empty() {
+        return Err(AppError::new(
+            AppErrorCode::InvalidArgument,
+            "original pack contains no cursor files",
+        ));
+    }
+    // Idempotent install: re-installing an original returns the existing pack.
+    if let Some(existing) = store
+        .list_packs()
+        .into_iter()
+        .find(|p| p.origin.as_ref().map(|o| o.slug.as_str()) == Some(meta.slug.as_str()))
+    {
+        return Ok(ImportOutcome {
+            pack: existing.clone(),
+            files_found: files.len(),
+            mapped_slots: existing.scheme.entries.len(),
+            duplicate_of: Some(existing.id.0.clone()),
+            warnings: vec!["already installed".to_string()],
+        });
+    }
+    // Only accept known slots with valid cursor payloads. This is the
+    // security boundary for a future marketplace: unknown slots and malformed
+    // files are rejected before anything is written to disk.
+    for (slot, bytes) in files {
+        if canonical_slot(slot).is_none() {
+            return Err(AppError::new(
+                AppErrorCode::InvalidArgument,
+                format!("unknown cursor slot '{slot}'"),
+            ));
+        }
+        if !valid_cursor_bytes(bytes) {
+            return Err(AppError::new(
+                AppErrorCode::InvalidCursorFile,
+                format!("cursor data for slot '{slot}' is not a valid .cur file"),
+            ));
+        }
+    }
+
+    let id = PackId(Uuid::new_v4().to_string());
+    let pack_dir = store.pack_dir(&id);
+    let cursors_dir = pack_dir.join("cursors");
+
+    let result = (|| -> CmdResult<ImportOutcome> {
+        fs::create_dir_all(&cursors_dir).map_err(AppError::from)?;
+        let mut scheme_entries = Vec::new();
+        for slot in SLOTS {
+            let Some(bytes) = files.get(*slot) else {
+                continue;
+            };
+            let name = format!("{}.cur", slot.to_ascii_lowercase());
+            fs::write(cursors_dir.join(&name), bytes).map_err(AppError::from)?;
+            scheme_entries.push(CursorSchemeEntry {
+                slot: CursorSlotId((*slot).to_string()),
+                file: Some(PathBuf::from("cursors").join(&name)),
+            });
+        }
+
+        let mapped_slots = scheme_entries.len();
+        let now = now_ms();
+        let pack = CursorPack {
+            id: id.clone(),
+            name: clean_pack_name(&meta.name),
+            version: meta.version.clone(),
+            author: Some("CursorX Originals".to_string()),
+            description: Some(meta.description.clone()),
+            installed_at: now,
+            updated_at: now,
+            source: PackSource::Original(pack_dir.clone()),
+            scheme: CursorScheme {
+                entries: scheme_entries,
+            },
+            favorite: false,
+            last_used_at: None,
+            origin: Some(PackOrigin {
+                slug: meta.slug.clone(),
+                collection: "CursorX Originals".to_string(),
+                category: meta.category.clone(),
+                rarity: meta.rarity,
+                art: meta.art.clone(),
+            }),
+        };
+
+        let duplicate_of = detect_duplicate(store, &pack);
+        let outcome = ImportOutcome {
+            pack: pack.clone(),
+            files_found: files.len(),
+            mapped_slots,
+            duplicate_of,
+            warnings: Vec::new(),
+        };
+        store.upsert_pack(&pack)?;
+        Ok(outcome)
+    })();
+
+    if let Err(err) = &result {
+        let _ = fs::remove_dir_all(&pack_dir);
+        eprintln!("[cursorx] original: discarding partial pack: {err:?}");
+    }
+    result
+}
+
+/// Signature check for Windows cursor payloads.
+///
+/// - `.cur` / `.ico` start with an `ICONDIR` header (reserved `00 00`, type
+///   `01` = icon or `02` = cursor).
+/// - `.ani` is a `RIFF` container whose form type is `ACON`.
+fn valid_cursor_bytes(bytes: &[u8]) -> bool {
+    if bytes.len() < 12 {
+        return false;
+    }
+    if bytes[0] == 0 && bytes[1] == 0 && (bytes[2] == 1 || bytes[2] == 2) {
+        return true;
+    }
+    bytes.starts_with(b"RIFF") && &bytes[8..12] == b"ACON"
 }
 
 // ---------------------------------------------------------------------
@@ -236,6 +368,7 @@ fn commit_pack(
             },
             favorite: false,
             last_used_at: None,
+            origin: None,
         };
 
         let duplicate_of = detect_duplicate(store, &pack);

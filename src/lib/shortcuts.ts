@@ -3,7 +3,7 @@ import { useNavigationStore, NAV_ITEMS, type ViewId } from "@/store/navigation";
 
 /**
  * Global keyboard shortcuts:
- * - Cmd/Ctrl+1…7  → jump to the nav item at that position
+ * - Cmd/Ctrl+1…8  → jump to the nav item at that position
  * - Cmd/Ctrl+,    → open Settings
  */
 export function useKeyboardShortcuts(): void {

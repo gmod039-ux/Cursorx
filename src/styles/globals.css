@@ -217,3 +217,114 @@ html[data-transparency="false"] .glass-card {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
+
+/* ------------------------------------------------------------------ */
+/* CursorX Originals ambient SVG effects.                              */
+/* Classes are applied to inline SVG children; they are inert when the */
+/* SVG is rasterized into a .cur file, so the static frame is captured. */
+/* ------------------------------------------------------------------ */
+
+.cx-twinkle,
+.cx-float,
+.cx-pulse,
+.cx-flicker,
+.cx-scan,
+.cx-trail {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.cx-twinkle {
+  animation: cx-twinkle 2.6s ease-in-out infinite;
+}
+
+.cx-float {
+  animation: cx-float 2.8s ease-in-out infinite alternate;
+}
+
+.cx-pulse {
+  animation: cx-pulse 2.4s ease-in-out infinite;
+}
+
+.cx-spin {
+  animation: cx-spin 1.2s linear infinite;
+}
+
+.cx-flicker {
+  animation: cx-flicker 1.1s ease-in-out infinite;
+}
+
+.cx-scan {
+  animation: cx-scan 3s ease-in-out infinite;
+}
+
+.cx-trail {
+  animation: cx-trail 1.8s ease-in-out infinite alternate;
+}
+
+@keyframes cx-twinkle {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes cx-float {
+  0% {
+    transform: translateY(0);
+  }
+  100% {
+    transform: translateY(-5px);
+  }
+}
+
+@keyframes cx-pulse {
+  0%,
+  100% {
+    opacity: 0.65;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes cx-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes cx-flicker {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  30% {
+    opacity: 0.6;
+  }
+  60% {
+    opacity: 0.9;
+  }
+}
+
+@keyframes cx-scan {
+  0%,
+  100% {
+    transform: translateY(-16px);
+  }
+  50% {
+    transform: translateY(12px);
+  }
+}
+
+@keyframes cx-trail {
+  0% {
+    opacity: 0.35;
+  }
+  100% {
+    opacity: 0.9;
+  }
+}

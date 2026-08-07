@@ -102,7 +102,7 @@ pub fn current_capabilities() -> PlatformCapabilities {
 }
 
 /// Runtime OS descriptor sent to the frontend.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlatformInfo {
     pub platform: TargetPlatform,
@@ -111,6 +111,25 @@ pub struct PlatformInfo {
     pub capabilities: PlatformCapabilities,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limitation: Option<&'static str>,
+    /// Actionable, plain-language guidance for applying cursors on this
+    /// platform (what works, what does not, and how to fix a failure).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub apply_guidance: Option<PlatformGuidance>,
+}
+
+/// Plain-language guidance surfaced next to apply actions so normal users
+/// understand platform limitations and how to act on them.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlatformGuidance {
+    pub title: String,
+    pub message: String,
+    /// Ordered, human steps the user can take.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<String>,
+    /// Optional label for a shortcut button the UI can render.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub action_label: Option<String>,
 }
 
 impl PlatformInfo {
@@ -122,7 +141,55 @@ impl PlatformInfo {
             supports_system_cursor: platform.supports_system_cursor(),
             capabilities: current_capabilities(),
             limitation: platform.limitation(),
+            apply_guidance: apply_guidance(),
         }
+    }
+}
+
+/// Returns the apply guidance for the current platform.
+fn apply_guidance() -> Option<PlatformGuidance> {
+    #[cfg(target_os = "macos")]
+    {
+        Some(PlatformGuidance {
+            title: "Cursor apply is not available on macOS".to_string(),
+            message: "macOS does not let third-party apps replace the global system \
+                      cursor. You can still install, preview, and favorite CursorX \
+                      Originals here — they apply instantly on Windows."
+                .to_string(),
+            steps: vec![
+                "Open System Settings → Accessibility → Display to adjust cursor size and color.".to_string(),
+                "Use the button below to jump straight to that pane.".to_string(),
+            ],
+            action_label: Some("Open Accessibility settings".to_string()),
+        })
+    }
+    #[cfg(target_os = "windows")]
+    {
+        Some(PlatformGuidance {
+            title: "Windows cursors are fully supported".to_string(),
+            message: "CursorX applies .cur and .ani cursor files by writing them to the \
+                      Windows cursors registry. If an apply ever fails, make sure the \
+                      pack's files are valid and you are signed in with write access to \
+                      your user profile."
+                .to_string(),
+            steps: Vec::new(),
+            action_label: None,
+        })
+    }
+    #[cfg(target_os = "linux")]
+    {
+        Some(PlatformGuidance {
+            title: "System cursors are not replaced on Linux yet".to_string(),
+            message: "A Linux cursor provider is planned. You can install and preview \
+                      CursorX Originals now and apply them on a Windows machine."
+                .to_string(),
+            steps: Vec::new(),
+            action_label: None,
+        })
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    {
+        None
     }
 }
 

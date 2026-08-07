@@ -1,5 +1,7 @@
 pub mod apply;
 pub mod cursors;
+pub mod diagnostics;
+pub mod originals;
 pub mod packs;
 pub mod platform;
 pub mod presets;

@@ -12,6 +12,7 @@ import {
   getAppSettings,
   getPlatformInfo,
   importPresetFromFile,
+  installOriginalPack as installOriginalPackBridge,
   listBackups,
   listPacks,
   listPresets,
@@ -32,6 +33,8 @@ import type {
   BridgeResult,
   CursorPack,
   CursorPreset,
+  ImportOutcome,
+  OriginalMeta,
   PlatformInfo,
 } from "@/lib/types";
 import { DEFAULT_SETTINGS } from "@/lib/types";
@@ -62,6 +65,11 @@ interface AppState {
   togglePackFavorite: (id: string) => Promise<BridgeResult<CursorPack>>;
   /** permanently removes a pack from the library */
   deletePack: (id: string) => Promise<BridgeResult<null>>;
+  /** installs a generated CursorX Originals pack from its cursor payloads */
+  installOriginal: (
+    meta: OriginalMeta,
+    files: Record<string, number[]>,
+  ) => Promise<BridgeResult<ImportOutcome>>;
 
   /** saved presets (storage layer) */
   presets: CursorPreset[];
@@ -154,6 +162,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
   deletePack: async (id) => {
     const result = await deletePackBridge(id);
+    if (result.ok) await get().refreshPacks();
+    return result;
+  },
+  installOriginal: async (meta, files) => {
+    const result = await installOriginalPackBridge(meta, files);
     if (result.ok) await get().refreshPacks();
     return result;
   },

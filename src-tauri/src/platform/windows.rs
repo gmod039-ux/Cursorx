@@ -5,9 +5,14 @@
 //! [`SystemParametersInfoW`] with `SPI_SETCURSORS`. The current scheme is
 //! always read live from the registry — never cached — so the UI reflects
 //! the true system state (including changes made by other tools).
+//!
+//! Supported cursor formats are `.cur`, `.ani`, and `.ico` (classic and
+//! PNG-compressed). Files are signature-checked before they are written so a
+//! broken pack produces a clear error instead of a silently failing apply.
 
 use std::path::{Path, PathBuf};
 
+use windows_sys::Win32::Foundation::GetLastError;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     LoadCursorFromFileW, SetSystemCursor, SystemParametersInfoW, SPIF_SENDCHANGE,
     SPIF_UPDATEINIFILE, SPI_SETCURSORS,
@@ -116,8 +121,56 @@ fn broadcast_scheme_change() -> CmdResult<()> {
         Err(AppError::new(
             AppErrorCode::ApplyFailed,
             "the shell failed to reload the cursor scheme",
-        ))
+        )
+        .with_detail(format!("Windows error {}", last_os_error()))
+        .with_hint("Try applying again — if it keeps failing, restart Explorer or sign out and back in."))
     }
+}
+
+/// Returns the last Windows error code as text, for diagnostics.
+fn last_os_error() -> u32 {
+    unsafe { GetLastError() }
+}
+
+/// Validates that `path` exists and is a recognized cursor file so the
+/// registry is never pointed at a broken payload.
+fn validate_cursor_file(path: &Path) -> CmdResult<()> {
+    if !path.exists() {
+        return Err(AppError::new(
+            AppErrorCode::InvalidCursorFile,
+            format!("cursor file does not exist: {}", path.display()),
+        )
+        .with_hint("Re-import the pack or reinstall it from CursorX Originals."));
+    }
+    let Ok(bytes) = std::fs::read(path) else {
+        return Err(AppError::new(
+            AppErrorCode::InvalidCursorFile,
+            format!("could not read cursor file: {}", path.display()),
+        )
+        .with_hint("The file may be locked by another application."));
+    };
+    if !is_cursor_payload(&bytes) {
+        return Err(AppError::new(
+            AppErrorCode::InvalidCursorFile,
+            format!(
+                "'{}' is not a recognized .cur, .ani, or .ico cursor file",
+                path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+            ),
+        )
+        .with_hint("Re-import the pack from a valid source, or install it from CursorX Originals."));
+    }
+    Ok(())
+}
+
+/// Signature check for `.cur`/`.ico` (ICONDIR) and `.ani` (RIFF/ACON) files.
+fn is_cursor_payload(bytes: &[u8]) -> bool {
+    if bytes.len() < 12 {
+        return false;
+    }
+    if bytes[0] == 0 && bytes[1] == 0 && (bytes[2] == 1 || bytes[2] == 2) {
+        return true;
+    }
+    bytes.starts_with(b"RIFF") && &bytes[8..12] == b"ACON"
 }
 
 /// Windows implementation of [`CursorProvider`].
@@ -142,6 +195,7 @@ impl CursorProvider for WindowsProvider {
     }
 
     fn apply_slot(&self, slot: &str, file: &Path) -> CmdResult<()> {
+        validate_cursor_file(file)?;
         let id = system_cursor_id(slot).ok_or_else(|| {
             AppError::new(
                 AppErrorCode::UnsupportedPlatform,
@@ -154,7 +208,9 @@ impl CursorProvider for WindowsProvider {
             return Err(AppError::new(
                 AppErrorCode::InvalidCursorFile,
                 format!("failed to load cursor file '{}'", file.display()),
-            ));
+            )
+            .with_detail(format!("Windows error {}", last_os_error()))
+            .with_hint("The file may be corrupt or use an unsupported format. Try a .cur or .ani file."));
         }
         let applied = unsafe { SetSystemCursor(handle, id) != 0 };
         if applied {
@@ -163,7 +219,9 @@ impl CursorProvider for WindowsProvider {
             Err(AppError::new(
                 AppErrorCode::ApplyFailed,
                 format!("failed to apply cursor slot '{slot}'"),
-            ))
+            )
+            .with_detail(format!("Windows error {}", last_os_error()))
+            .with_hint("Make sure you are signed in with write access to your user profile."))
         }
     }
 
@@ -171,21 +229,25 @@ impl CursorProvider for WindowsProvider {
         let key = open_cursors_subkey(KEY_ALL_ACCESS)?;
 
         // Write every understood slot. Entries not present in the input
-        // scheme fall back to the system default (empty value).
+        // scheme fall back to the system default (empty value). Referenced
+        // files are validated up front so a broken pack fails with a clear
+        // message before anything is written.
         for slot in SLOTS {
-            let value = scheme
-                .entries
-                .iter()
-                .find(|e| e.slot.0 == *slot)
-                .and_then(|e| e.file.as_ref())
-                .map(|p| p.to_string_lossy().into_owned())
-                .unwrap_or_default();
+            let entry = scheme.entries.iter().find(|e| e.slot.0 == *slot);
+            let value = match entry.and_then(|e| e.file.as_ref()) {
+                Some(path) => {
+                    validate_cursor_file(path)?;
+                    path.to_string_lossy().into_owned()
+                }
+                None => String::new(),
+            };
             key.set_value(slot, &value).map_err(|e| {
                 AppError::new(
                     AppErrorCode::ApplyFailed,
                     format!("failed to write cursor slot '{slot}'"),
                 )
                 .with_detail(e.to_string())
+                .with_hint("Check that your user profile allows writing to the Windows cursors registry.")
             })?;
         }
 
@@ -201,6 +263,7 @@ impl CursorProvider for WindowsProvider {
                     format!("failed to reset cursor slot '{slot}'"),
                 )
                 .with_detail(e.to_string())
+                .with_hint("Check that your user profile allows writing to the Windows cursors registry.")
             })?;
         }
         broadcast_scheme_change()

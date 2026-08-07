@@ -8,6 +8,7 @@ import { useAppStore, watchSystemTheme } from "@/store";
 import { useNavigationStore } from "@/store/navigation";
 import { useKeyboardShortcuts } from "@/lib/shortcuts";
 import { DashboardPage } from "@/features/dashboard/DashboardPage";
+import { OriginalsPage } from "@/features/originals/OriginalsPage";
 import { PacksPage } from "@/features/packs/PacksPage";
 import { PreviewPage } from "@/features/preview/PreviewPage";
 import { ImportPage } from "@/features/import/ImportPage";
@@ -17,6 +18,7 @@ import { AboutPage } from "@/features/about/AboutPage";
 
 const PAGES: Record<string, React.ComponentType> = {
   dashboard: DashboardPage,
+  originals: OriginalsPage,
   packs: PacksPage,
   preview: PreviewPage,
   import: ImportPage,

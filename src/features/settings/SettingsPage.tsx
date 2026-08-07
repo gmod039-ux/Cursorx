@@ -13,9 +13,11 @@ import {
   Layers,
   Wrench,
   RotateCcw,
+  Info,
+  Activity,
 } from "lucide-react";
 import { useAppStore } from "@/store";
-import { openAccessibilitySettings, openDataFolder } from "@/lib/bridge";
+import { getDiagnostics, openAccessibilitySettings, openDataFolder } from "@/lib/bridge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,6 +26,7 @@ import { Select } from "@/components/ui/select";
 import { THEMES, ACCENTS, type ThemeMode } from "@/lib/themes";
 import { cn } from "@/lib/utils";
 import { useToastStore } from "@/store/toast";
+import type { Diagnostics } from "@/lib/types";
 
 interface RowProps {
   title: string;
@@ -75,8 +78,20 @@ export function SettingsPage() {
   const restoreDefaults = useAppStore((s) => s.restoreDefaults);
   const toast = useToastStore((s) => s.toast);
   const [busy, setBusy] = useState(false);
+  const [diag, setDiag] = useState<Diagnostics | null>(null);
+  const [diagLoading, setDiagLoading] = useState(false);
+  const [diagError, setDiagError] = useState<string | null>(null);
 
-  const isMacos = platform?.platform === "macos";
+  const guidance = platform?.applyGuidance;
+
+  async function handleCollectDiagnostics() {
+    setDiagLoading(true);
+    setDiagError(null);
+    const res = await getDiagnostics();
+    setDiagLoading(false);
+    if (res.ok) setDiag(res.data);
+    else setDiagError(res.error.message);
+  }
 
   async function patch(patch: Parameters<typeof updateSettings>[0], okText: string) {
     setBusy(true);
@@ -373,32 +388,54 @@ export function SettingsPage() {
       </Section>
 
       <Section icon={Cpu} title="Platform">
-        {isMacos ? (
-          <Row
-            title="macOS accessibility"
-            description="Open the Accessibility settings pane to configure cursor size and color."
-          >
-            <Button
-              variant="secondary"
-              className="gap-2"
-              onClick={async () => {
-                const res = await openAccessibilitySettings();
-                if (res.ok) toast("success", "Opened macOS Accessibility settings.");
-                else toast("error", "Could not open settings", res.error.message);
-              }}
+        {guidance && (
+          <div className="flex flex-col gap-2 py-3">
+            <div
+              className={cn(
+                "flex items-start gap-2.5 rounded-lg border p-3.5",
+                platform?.supportsSystemCursor
+                  ? "border-success/25 bg-success/10"
+                  : "border-warning/25 bg-warning/10",
+              )}
             >
-              <MousePointer className="size-4" /> Open accessibility settings
-            </Button>
-          </Row>
-        ) : (
-          <Row
-            title="System cursor"
-            description="This platform exposes a global cursor API, so pack apply and restore are fully supported."
-          >
-            <Badge variant="success" className="gap-1.5">
-              <Monitor className="size-3" /> Available
-            </Badge>
-          </Row>
+              {platform?.supportsSystemCursor ? (
+                <Monitor className="mt-0.5 size-4 shrink-0 text-success" />
+              ) : (
+                <Info className="mt-0.5 size-4 shrink-0 text-warning" />
+              )}
+              <div className="flex min-w-0 flex-col gap-1">
+                <span className="text-[13px] font-medium text-fg-100">{guidance.title}</span>
+                <span className="text-[12px] leading-relaxed text-fg-400">
+                  {guidance.message}
+                </span>
+                {guidance.steps.length > 0 && (
+                  <ol className="flex flex-col gap-0.5 pt-1 text-[12px] text-fg-500">
+                    {guidance.steps.map((step, i) => (
+                      <li key={i} className="flex gap-1.5">
+                        <span className="shrink-0 text-accent-300">{i + 1}.</span>
+                        <span>{step}</span>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+                {guidance.actionLabel && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="mt-1.5 w-fit gap-1.5"
+                    onClick={async () => {
+                      const res = await openAccessibilitySettings();
+                      if (res.ok)
+                        toast("success", "Opened macOS Accessibility settings.");
+                      else toast("error", "Could not open settings", res.error.message);
+                    }}
+                  >
+                    <MousePointer className="size-4" /> {guidance.actionLabel}
+                  </Button>
+                )}
+              </div>
+            </div>
+          </div>
         )}
         <Row
           title="Data folder"
@@ -416,6 +453,93 @@ export function SettingsPage() {
             <Monitor className="size-4" /> Open
           </Button>
         </Row>
+      </Section>
+
+      <Section icon={Cpu} title="Diagnostics">
+        <div className="flex items-center justify-between gap-6 py-3">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <span className="text-[13px] font-medium text-fg-100">Environment snapshot</span>
+            <span className="max-w-md text-[12px] leading-relaxed text-fg-500">
+              Gather the OS, data location, library counts, and any warnings to help
+              troubleshoot issues.
+            </span>
+          </div>
+          <Button
+            variant="secondary"
+            size="sm"
+            className="shrink-0 gap-1.5"
+            onClick={() => void handleCollectDiagnostics()}
+            disabled={diagLoading}
+          >
+            {diagLoading ? <Loader2 className="size-4 animate-spin" /> : <Activity className="size-4" />}
+            {diag ? "Refresh" : "Collect"}
+          </Button>
+        </div>
+
+        {diagError && (
+          <p className="py-2 text-[12px] text-danger">Could not collect diagnostics — {diagError}</p>
+        )}
+
+        {diag && (
+          <dl className="my-3 grid grid-cols-1 gap-x-8 gap-y-2 rounded-lg border border-border-subtle bg-surface/40 p-4 sm:grid-cols-2">
+            <div className="flex justify-between gap-4">
+              <dt className="text-[12px] text-fg-500">OS</dt>
+              <dd className="text-right text-[12px] font-medium text-fg-200">
+                {diag.platform.platform} · {diag.platform.osLabel}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt className="text-[12px] text-fg-500">Provider</dt>
+              <dd className="text-right text-[12px] font-medium text-fg-200">{diag.provider}</dd>
+            </div>
+            <div className="flex justify-between gap-4 sm:col-span-2">
+              <dt className="text-[12px] text-fg-500">Data folder</dt>
+              <dd className="break-all text-right text-[12px] font-medium text-fg-200">
+                {diag.dataDir}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt className="text-[12px] text-fg-500">Packs</dt>
+              <dd className="text-right text-[12px] font-medium text-fg-200">{diag.packCount}</dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt className="text-[12px] text-fg-500">Originals</dt>
+              <dd className="text-right text-[12px] font-medium text-fg-200">
+                {diag.originalCount}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt className="text-[12px] text-fg-500">Presets</dt>
+              <dd className="text-right text-[12px] font-medium text-fg-200">{diag.presetCount}</dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt className="text-[12px] text-fg-500">Backups</dt>
+              <dd className="text-right text-[12px] font-medium text-fg-200">{diag.backupCount}</dd>
+            </div>
+            <div className="flex justify-between gap-4 sm:col-span-2">
+              <dt className="text-[12px] text-fg-500">Active pack</dt>
+              <dd className="text-right text-[12px] font-medium text-fg-200">
+                {diag.activePackName ?? "None"}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-4 sm:col-span-2">
+              <dt className="text-[12px] text-fg-500">Theme</dt>
+              <dd className="text-right text-[12px] font-medium text-fg-200">
+                {diag.settings.themeId} · {diag.settings.themeMode} · accent {diag.settings.accent}
+              </dd>
+            </div>
+            {diag.warnings.length > 0 && (
+              <div className="flex flex-col gap-1 sm:col-span-2">
+                <dt className="text-[12px] text-fg-500">Warnings</dt>
+                {diag.warnings.map((w, i) => (
+                  <dd key={i} className="flex items-start gap-1.5 text-[12px] text-warning">
+                    <Info className="mt-0.5 size-3 shrink-0" /> {w}
+                  </dd>
+                ))}
+              </div>
+            )}
+          </dl>
+        )}
       </Section>
 
       <Section icon={Wrench} title="Maintenance">
