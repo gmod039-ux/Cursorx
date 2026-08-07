@@ -71,11 +71,6 @@ impl Store {
         &self.root
     }
 
-    /// Directory that holds every installed pack payload.
-    pub fn packs_dir(&self) -> &Path {
-        &self.packs_dir
-    }
-
     /// Directory for automatic scheme snapshots.
     pub fn backups_dir(&self) -> &Path {
         &self.backups_dir

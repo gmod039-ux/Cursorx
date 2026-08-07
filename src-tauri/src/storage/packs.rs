@@ -95,6 +95,25 @@ pub fn import_from_zip(store: &Store, zip: &Path) -> CmdResult<CursorPack> {
     commit_pack(store, PackSource::Archive(zip.to_path_buf()), entries, &name)
 }
 
+/// Resolves a pack's relative scheme paths to absolute paths, dropping any
+/// entries whose file no longer exists (those slots fall back to the system
+/// default).
+pub fn resolve_scheme(store: &Store, pack: &CursorPack) -> CursorScheme {
+    let mut entries = Vec::with_capacity(pack.scheme.entries.len());
+    for entry in &pack.scheme.entries {
+        let file = entry
+            .file
+            .as_ref()
+            .map(|f| store.resolve_pack_file(pack, f))
+            .filter(|p| p.exists());
+        entries.push(CursorSchemeEntry {
+            slot: entry.slot.clone(),
+            file,
+        });
+    }
+    CursorScheme { entries }
+}
+
 // ---------------------------------------------------------------------
 // Ingestion internals
 // ---------------------------------------------------------------------

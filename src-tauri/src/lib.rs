@@ -50,6 +50,13 @@ pub fn run() {
             commands::apply::list_backups,
             commands::apply::restore_backup,
             commands::apply::delete_backup,
+            commands::presets::create_preset_from_current,
+            commands::presets::create_preset_from_pack,
+            commands::presets::update_preset_name,
+            commands::presets::delete_preset,
+            commands::presets::apply_preset,
+            commands::presets::export_preset_to_file,
+            commands::presets::import_preset_from_file,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

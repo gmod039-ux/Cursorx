@@ -138,3 +138,36 @@ export function restoreBackup(id: string): Promise<BridgeResult<ApplyReport>> {
 export function deleteBackup(id: string): Promise<BridgeResult<null>> {
   return invokeCommand<null>("delete_backup", { id });
 }
+
+/* --- Presets ------------------------------------------------------- */
+
+export function createPresetFromCurrent(name: string): Promise<BridgeResult<CursorPreset>> {
+  return invokeCommand<CursorPreset>("create_preset_from_current", { name });
+}
+
+export function createPresetFromPack(
+  name: string,
+  packId: string,
+): Promise<BridgeResult<CursorPreset>> {
+  return invokeCommand<CursorPreset>("create_preset_from_pack", { name, packId });
+}
+
+export function updatePresetName(id: string, name: string): Promise<BridgeResult<CursorPreset>> {
+  return invokeCommand<CursorPreset>("update_preset_name", { id, name });
+}
+
+export function deletePreset(id: string): Promise<BridgeResult<null>> {
+  return invokeCommand<null>("delete_preset", { id });
+}
+
+export function applyPreset(id: string): Promise<BridgeResult<ApplyReport>> {
+  return invokeCommand<ApplyReport>("apply_preset", { id });
+}
+
+export function exportPresetToFile(id: string, path: string): Promise<BridgeResult<null>> {
+  return invokeCommand<null>("export_preset_to_file", { id, path });
+}
+
+export function importPresetFromFile(path: string): Promise<BridgeResult<CursorPreset>> {
+  return invokeCommand<CursorPreset>("import_preset_from_file", { path });
+}

@@ -6,8 +6,8 @@ use std::sync::Arc;
 use tauri::State;
 
 use crate::domain::backup::BackupRecord;
-use crate::domain::cursor::{ApplyReport, CursorScheme, CursorSchemeEntry};
-use crate::domain::pack::{CursorPack, PackId};
+use crate::domain::cursor::{ApplyReport, CursorScheme};
+use crate::domain::pack::PackId;
 use crate::error::{not_found_err, CmdResult};
 use crate::platform;
 use crate::storage::{Store, backups};
@@ -23,7 +23,7 @@ pub async fn apply_pack(store: State<'_, Arc<Store>>, id: String) -> CmdResult<A
     let pack = store
         .get_pack(&pack_id)
         .ok_or_else(|| not_found_err("cursor pack not found"))?;
-    let resolved = resolve_pack_scheme(&store, &pack);
+    let resolved = crate::storage::packs::resolve_scheme(&store, &pack);
     let report = apply_with_backup(
         &store,
         resolved,
@@ -87,7 +87,7 @@ pub async fn delete_backup(store: State<'_, Arc<Store>>, id: String) -> CmdResul
 
 /// Applies `scheme` to the system, snapshotting the current scheme first
 /// when backups are enabled, and records/clears the active pack id.
-fn apply_with_backup(
+pub(crate) fn apply_with_backup(
     store: &Store,
     scheme: CursorScheme,
     reason: &str,
@@ -120,28 +120,9 @@ fn apply_with_backup(
     })
 }
 
-/// Resolves a pack's relative scheme paths to absolute paths, dropping any
-/// entries whose file no longer exists (those slots fall back to the system
-/// default).
-fn resolve_pack_scheme(store: &Store, pack: &CursorPack) -> CursorScheme {
-    let mut entries = Vec::with_capacity(pack.scheme.entries.len());
-    for entry in &pack.scheme.entries {
-        let file = entry
-            .file
-            .as_ref()
-            .map(|f| store.resolve_pack_file(pack, f))
-            .filter(|p| p.exists());
-        entries.push(CursorSchemeEntry {
-            slot: entry.slot.clone(),
-            file,
-        });
-    }
-    CursorScheme { entries }
-}
-
 /// Removes entries whose referenced file no longer exists, so restoring a
 /// backup never writes dead paths.
-fn sanitize_scheme(scheme: &CursorScheme) -> CursorScheme {
+pub(crate) fn sanitize_scheme(scheme: &CursorScheme) -> CursorScheme {
     let entries = scheme
         .entries
         .iter()

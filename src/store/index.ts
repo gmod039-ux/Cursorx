@@ -1,15 +1,22 @@
 import { create } from "zustand";
 import {
   applyPack as applyPackBridge,
+  applyPreset as applyPresetBridge,
+  createPresetFromCurrent,
+  createPresetFromPack,
   deleteBackup,
+  deletePreset,
+  exportPresetToFile,
   getAppSettings,
   getPlatformInfo,
+  importPresetFromFile,
   listBackups,
   listPacks,
   listPresets,
   restoreBackup as restoreBackupBridge,
   restoreDefaults as restoreDefaultsBridge,
   updateAppSettings,
+  updatePresetName,
 } from "@/lib/bridge";
 import type {
   AppSettings,
@@ -52,6 +59,12 @@ interface AppState {
   presets: CursorPreset[];
   presetsLoading: boolean;
   refreshPresets: () => Promise<void>;
+  createPreset: (name: string, packId?: string) => Promise<BridgeResult<CursorPreset>>;
+  renamePreset: (id: string, name: string) => Promise<BridgeResult<CursorPreset>>;
+  deletePreset: (id: string) => Promise<BridgeResult<null>>;
+  applyPreset: (id: string) => Promise<BridgeResult<ApplyReport>>;
+  exportPreset: (id: string, path: string) => Promise<BridgeResult<null>>;
+  importPreset: (path: string) => Promise<BridgeResult<CursorPreset>>;
 
   /** automatic scheme snapshots */
   backups: BackupRecord[];
@@ -111,6 +124,38 @@ export const useAppStore = create<AppState>((set, get) => ({
     const result = await listPresets();
     if (result.ok) set({ presets: result.data, presetsLoading: false });
     else set({ presetsLoading: false });
+  },
+  createPreset: async (name, packId) => {
+    const result = packId
+      ? await createPresetFromPack(name, packId)
+      : await createPresetFromCurrent(name);
+    if (result.ok) await get().refreshPresets();
+    return result;
+  },
+  renamePreset: async (id, name) => {
+    const result = await updatePresetName(id, name);
+    if (result.ok) await get().refreshPresets();
+    return result;
+  },
+  deletePreset: async (id) => {
+    const result = await deletePreset(id);
+    if (result.ok) await get().refreshPresets();
+    return result;
+  },
+  applyPreset: async (id) => {
+    const result = await applyPresetBridge(id);
+    if (result.ok) {
+      await Promise.all([get().refreshSettings(), get().refreshPresets()]);
+    }
+    return result;
+  },
+  exportPreset: async (id, path) => {
+    return exportPresetToFile(id, path);
+  },
+  importPreset: async (path) => {
+    const result = await importPresetFromFile(path);
+    if (result.ok) await get().refreshPresets();
+    return result;
   },
 
   backups: [],
