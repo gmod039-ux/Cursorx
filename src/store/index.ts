@@ -5,7 +5,9 @@ import {
   createPresetFromCurrent,
   createPresetFromPack,
   deleteBackup,
+  deletePack as deletePackBridge,
   deletePreset,
+  duplicatePreset,
   exportPresetToFile,
   getAppSettings,
   getPlatformInfo,
@@ -17,6 +19,8 @@ import {
   restoreDefaults as restoreDefaultsBridge,
   setAutoStart as setAutoStartBridge,
   setTrayEnabled as setTrayEnabledBridge,
+  togglePackFavorite as togglePackFavoriteBridge,
+  togglePresetFavorite as togglePresetFavoriteBridge,
   updateAppSettings,
   updatePresetName,
 } from "@/lib/bridge";
@@ -31,7 +35,7 @@ import type {
   PlatformInfo,
 } from "@/lib/types";
 import { DEFAULT_SETTINGS } from "@/lib/types";
-import { applyTheme, type AccentId } from "@/lib/themes";
+import { applyTheme, applyUIPreferences, type AccentId } from "@/lib/themes";
 
 interface AppState {
   /** loaded once at startup from the Rust backend */
@@ -54,6 +58,10 @@ interface AppState {
   refreshPacks: () => Promise<void>;
   /** applies a pack to the system; refreshes settings/packs afterwards */
   applyPack: (id: string) => Promise<BridgeResult<ApplyReport>>;
+  /** toggles a pack's favorite flag and refreshes the list */
+  togglePackFavorite: (id: string) => Promise<BridgeResult<CursorPack>>;
+  /** permanently removes a pack from the library */
+  deletePack: (id: string) => Promise<BridgeResult<null>>;
 
   /** saved presets (storage layer) */
   presets: CursorPreset[];
@@ -62,6 +70,8 @@ interface AppState {
   createPreset: (name: string, packId?: string) => Promise<BridgeResult<CursorPreset>>;
   renamePreset: (id: string, name: string) => Promise<BridgeResult<CursorPreset>>;
   deletePreset: (id: string) => Promise<BridgeResult<null>>;
+  duplicatePreset: (id: string) => Promise<BridgeResult<CursorPreset>>;
+  togglePresetFavorite: (id: string) => Promise<BridgeResult<CursorPreset>>;
   applyPreset: (id: string) => Promise<BridgeResult<ApplyReport>>;
   exportPreset: (id: string, path: string) => Promise<BridgeResult<null>>;
   importPreset: (path: string) => Promise<BridgeResult<CursorPreset>>;
@@ -98,6 +108,10 @@ export const useAppStore = create<AppState>((set, get) => ({
         mode: result.data.themeMode,
         accent: result.data.accent as AccentId,
       });
+      applyUIPreferences({
+        animationsEnabled: result.data.animationsEnabled,
+        transparencyEnabled: result.data.transparencyEnabled,
+      });
       set({ settings: result.data });
     }
     return result;
@@ -109,6 +123,10 @@ export const useAppStore = create<AppState>((set, get) => ({
         themeId: result.data.themeId,
         mode: result.data.themeMode,
         accent: result.data.accent as AccentId,
+      });
+      applyUIPreferences({
+        animationsEnabled: result.data.animationsEnabled,
+        transparencyEnabled: result.data.transparencyEnabled,
       });
       set({ settings: result.data });
     }
@@ -127,6 +145,16 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (result.ok) {
       await Promise.all([get().refreshSettings(), get().refreshPacks()]);
     }
+    return result;
+  },
+  togglePackFavorite: async (id) => {
+    const result = await togglePackFavoriteBridge(id);
+    if (result.ok) await get().refreshPacks();
+    return result;
+  },
+  deletePack: async (id) => {
+    const result = await deletePackBridge(id);
+    if (result.ok) await get().refreshPacks();
     return result;
   },
 
@@ -152,6 +180,16 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
   deletePreset: async (id) => {
     const result = await deletePreset(id);
+    if (result.ok) await get().refreshPresets();
+    return result;
+  },
+  duplicatePreset: async (id) => {
+    const result = await duplicatePreset(id);
+    if (result.ok) await get().refreshPresets();
+    return result;
+  },
+  togglePresetFavorite: async (id) => {
+    const result = await togglePresetFavoriteBridge(id);
     if (result.ok) await get().refreshPresets();
     return result;
   },
@@ -227,6 +265,10 @@ export const useAppStore = create<AppState>((set, get) => ({
         mode: settingsResult.data.themeMode,
         accent: settingsResult.data.accent as AccentId,
       });
+      applyUIPreferences({
+        animationsEnabled: settingsResult.data.animationsEnabled,
+        transparencyEnabled: settingsResult.data.transparencyEnabled,
+      });
       set({ settings: settingsResult.data, settingsLoading: false });
     } else {
       set({ settingsLoading: false });
@@ -256,6 +298,10 @@ export function watchSystemTheme(): () => void {
         accent: settings.accent as AccentId,
       });
     }
+    applyUIPreferences({
+      animationsEnabled: settings.animationsEnabled,
+      transparencyEnabled: settings.transparencyEnabled,
+    });
   };
   media.addEventListener("change", handler);
   return () => media.removeEventListener("change", handler);

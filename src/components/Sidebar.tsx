@@ -3,6 +3,7 @@ import { cn } from "@/lib/utils";
 import { useNavigationStore, NAV_ITEMS, type ViewId } from "@/store/navigation";
 import { CursorXLogo } from "@/components/CursorXLogo";
 import { Separator } from "@/components/ui/separator";
+import { Kbd } from "@/components/ui/kbd";
 
 const spring = { type: "spring", stiffness: 500, damping: 35 } as const;
 
@@ -33,7 +34,7 @@ export function Sidebar({ platformBadge }: SidebarProps) {
 
       {/* Navigation */}
       <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-3 py-4">
-        {NAV_ITEMS.map((item) => {
+        {NAV_ITEMS.map((item, index) => {
           const Icon = item.icon;
           const active = view === item.id;
           return (
@@ -52,7 +53,7 @@ export function Sidebar({ platformBadge }: SidebarProps) {
                 {active && (
                   <motion.span
                     layoutId="nav-active-pill"
-                    className="absolute inset-0 rounded-lg bg-surface-hover"
+                    className="absolute inset-0 rounded-lg bg-surface-hover ring-1 ring-inset ring-accent-500/20"
                     transition={spring}
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
@@ -66,7 +67,10 @@ export function Sidebar({ platformBadge }: SidebarProps) {
                   active ? "text-accent-400" : "text-fg-500 group-hover:text-fg-300",
                 )}
               />
-              <span className="relative z-10">{item.label}</span>
+              <span className="relative z-10 flex-1 text-left">{item.label}</span>
+              <Kbd className="relative z-10 opacity-0 transition-opacity group-hover:opacity-100">
+                ⌘{index + 1}
+              </Kbd>
             </button>
           );
         })}

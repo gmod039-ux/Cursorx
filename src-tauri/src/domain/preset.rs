@@ -19,4 +19,10 @@ pub struct CursorPreset {
     /// Unix timestamp (milliseconds) of the last update.
     pub updated_at: i64,
     pub scheme: CursorScheme,
+    /// Whether the user bookmarked the preset in the UI.
+    #[serde(default)]
+    pub favorite: bool,
+    /// Unix timestamp (milliseconds) when the preset was last applied, if ever.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_used_at: Option<i64>,
 }

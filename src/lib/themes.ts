@@ -1135,3 +1135,19 @@ export function applyTheme(opts: { themeId: string; mode: ThemeMode; accent: Acc
   root.dataset.themeMode = mode;
   root.style.colorScheme = mode;
 }
+
+/**
+ * Applies non-palette UI preferences to the document root so global CSS can
+ * react to them:
+ * - `data-reduced-motion="true"` disables CSS animations via a global rule.
+ * - `data-transparency="false"` flattens glass surfaces into solid fills.
+ */
+export function applyUIPreferences(opts: {
+  animationsEnabled: boolean;
+  transparencyEnabled: boolean;
+}): void {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  root.dataset.reducedMotion = opts.animationsEnabled ? "false" : "true";
+  root.dataset.transparency = opts.transparencyEnabled ? "true" : "false";
+}

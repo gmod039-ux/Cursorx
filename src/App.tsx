@@ -2,8 +2,11 @@ import { useEffect } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Sidebar } from "@/components/Sidebar";
 import { Badge } from "@/components/ui/badge";
+import { Toaster } from "@/components/Toaster";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { useAppStore, watchSystemTheme } from "@/store";
 import { useNavigationStore } from "@/store/navigation";
+import { useKeyboardShortcuts } from "@/lib/shortcuts";
 import { DashboardPage } from "@/features/dashboard/DashboardPage";
 import { PacksPage } from "@/features/packs/PacksPage";
 import { PreviewPage } from "@/features/preview/PreviewPage";
@@ -69,37 +72,42 @@ export default function App() {
   }, [bootstrap]);
 
   useEffect(() => watchSystemTheme(), []);
+  useKeyboardShortcuts();
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-bg-950">
-      {/* Ambient background glow — adapts to the active theme */}
-      <div
-        aria-hidden
-        className="pointer-events-none fixed inset-0 z-0"
-        style={{
-          background:
-            "radial-gradient(60% 50% at 15% 0%, color-mix(in srgb, var(--color-violet-glow) 12%, transparent) 0%, transparent 60%), radial-gradient(50% 40% at 90% 100%, color-mix(in srgb, var(--color-cyan-glow) 8%, transparent) 0%, transparent 60%)",
-        }}
-      />
+    <TooltipProvider delayDuration={400}>
+      <div className="flex h-screen w-screen overflow-hidden bg-bg-950">
+        {/* Ambient background glow — adapts to the active theme */}
+        <div
+          aria-hidden
+          className="pointer-events-none fixed inset-0 z-0"
+          style={{
+            background:
+              "radial-gradient(60% 50% at 15% 0%, color-mix(in srgb, var(--color-violet-glow) 12%, transparent) 0%, transparent 60%), radial-gradient(50% 40% at 90% 100%, color-mix(in srgb, var(--color-cyan-glow) 8%, transparent) 0%, transparent 60%)",
+          }}
+        />
 
-      <Sidebar platformBadge={<PlatformBadge />} />
+        <Sidebar platformBadge={<PlatformBadge />} />
 
-      <main className="relative z-10 flex min-w-0 flex-1 flex-col">
-        <div className="flex-1 overflow-hidden">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={view}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-              className="h-full"
-            >
-              <Page />
-            </motion.div>
-          </AnimatePresence>
-        </div>
-      </main>
-    </div>
+        <main className="relative z-10 flex min-w-0 flex-1 flex-col">
+          <div className="flex-1 overflow-hidden">
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={view}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                className="h-full"
+              >
+                <Page />
+              </motion.div>
+            </AnimatePresence>
+          </div>
+        </main>
+
+        <Toaster />
+      </div>
+    </TooltipProvider>
   );
 }

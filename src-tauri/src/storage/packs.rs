@@ -15,7 +15,7 @@ use zip::ZipArchive;
 
 use crate::domain::cursor::{CursorScheme, CursorSchemeEntry, CursorSlotId};
 use crate::domain::now_ms;
-use crate::domain::pack::{CursorPack, PackId, PackSource};
+use crate::domain::pack::{CursorPack, ImportOutcome, PackId, PackSource};
 use crate::error::{AppError, AppErrorCode, CmdResult};
 use crate::storage::Store;
 
@@ -51,7 +51,7 @@ struct ImportEntry {
 }
 
 /// Imports a cursor pack from an unpacked folder on disk.
-pub fn import_from_folder(store: &Store, folder: &Path) -> CmdResult<CursorPack> {
+pub fn import_from_folder(store: &Store, folder: &Path) -> CmdResult<ImportOutcome> {
     if !folder.is_dir() {
         return Err(AppError::new(
             AppErrorCode::InvalidArgument,
@@ -78,7 +78,7 @@ pub fn import_from_folder(store: &Store, folder: &Path) -> CmdResult<CursorPack>
 }
 
 /// Imports a cursor pack from a ZIP archive on disk.
-pub fn import_from_zip(store: &Store, zip: &Path) -> CmdResult<CursorPack> {
+pub fn import_from_zip(store: &Store, zip: &Path) -> CmdResult<ImportOutcome> {
     if !zip.is_file() {
         return Err(AppError::new(
             AppErrorCode::InvalidArgument,
@@ -128,13 +128,14 @@ pub fn resolve_scheme(store: &Store, pack: &CursorPack) -> CursorScheme {
 // Ingestion internals
 // ---------------------------------------------------------------------
 
-/// Validates, copies, indexes, and persists an imported pack.
+/// Validates, copies, indexes, and persists an imported pack, reporting
+/// validation stats and any likely duplicate.
 fn commit_pack(
     store: &Store,
     source: PackSource,
     entries: Vec<ImportEntry>,
     default_name: &str,
-) -> CmdResult<CursorPack> {
+) -> CmdResult<ImportOutcome> {
     let cursor_entries: Vec<&ImportEntry> = entries
         .iter()
         .filter(|e| has_cursor_extension(&e.rel_path))
@@ -144,6 +145,14 @@ fn commit_pack(
         return Err(AppError::new(
             AppErrorCode::ImportFailed,
             "no cursor files (.cur, .ani or .ico) found in the selected source",
+        ));
+    }
+
+    let mut warnings = Vec::new();
+    if cursor_entries.len() < entries.len() {
+        warnings.push(format!(
+            "{} non-cursor file(s) were ignored",
+            entries.len() - cursor_entries.len()
         ));
     }
 
@@ -170,13 +179,19 @@ fn commit_pack(
                 .or_insert_with(|| e.rel_path.clone());
         }
     }
+    if scheme_by_slot.is_empty() {
+        warnings.push(
+            "no system slots could be inferred from the file names; the pack was imported without a scheme"
+                .to_string(),
+        );
+    }
 
     let id = PackId(Uuid::new_v4().to_string());
     let pack_dir = store.pack_dir(&id);
     let cursors_dir = pack_dir.join("cursors");
 
     // Copy files first so a failure can clean the partial directory up.
-    let result = (|| -> CmdResult<()> {
+    let result = (|| -> CmdResult<ImportOutcome> {
         fs::create_dir_all(&cursors_dir).map_err(AppError::from)?;
         let mut used: HashSet<String> = HashSet::new();
         let mut stored: HashMap<String, String> = HashMap::new();
@@ -205,6 +220,8 @@ fn commit_pack(
             }
         }
 
+        let mapped_slots = scheme_entries.len();
+
         let pack = CursorPack {
             id: id.clone(),
             name: clean_pack_name(default_name),
@@ -217,19 +234,66 @@ fn commit_pack(
             scheme: CursorScheme {
                 entries: scheme_entries,
             },
+            favorite: false,
+            last_used_at: None,
+        };
+
+        let duplicate_of = detect_duplicate(store, &pack);
+
+        let outcome = ImportOutcome {
+            pack: pack.clone(),
+            files_found: cursor_entries.len(),
+            mapped_slots,
+            duplicate_of,
+            warnings,
         };
         store.upsert_pack(&pack)?;
-        Ok(())
+        Ok(outcome)
     })();
 
-    if let Err(err) = result {
+    if let Err(err) = &result {
         let _ = fs::remove_dir_all(&pack_dir);
-        Err(err)
-    } else {
-        store
-            .get_pack(&id)
-            .ok_or_else(|| AppError::new(AppErrorCode::Database, "pack was not persisted"))
+        eprintln!("[cursorx] import: discarding partial pack: {err:?}");
     }
+    result
+}
+
+/// Builds a deterministic fingerprint of a pack's scheme (sorted slot:file
+/// pairs) so identical re-imports can be recognised regardless of name.
+fn scheme_fingerprint(pack: &CursorPack) -> String {
+    let mut parts: Vec<String> = pack
+        .scheme
+        .entries
+        .iter()
+        .filter_map(|e| {
+            e.file.as_ref().map(|f| {
+                format!(
+                    "{}:{}",
+                    e.slot.0.to_ascii_lowercase(),
+                    f.to_string_lossy().to_ascii_lowercase()
+                )
+            })
+        })
+        .collect();
+    parts.sort();
+    parts.join("|")
+}
+
+/// Returns the id of an existing pack this import duplicates, if any.
+///
+/// A pack is considered a duplicate when its normalized name matches an
+/// installed pack, or when its scheme fingerprint is identical.
+fn detect_duplicate(store: &Store, pack: &CursorPack) -> Option<String> {
+    let fingerprint = scheme_fingerprint(pack);
+    let name = pack.name.to_ascii_lowercase();
+    store.list_packs().into_iter().find_map(|existing| {
+        if existing.name.eq_ignore_ascii_case(&name) || scheme_fingerprint(&existing) == fingerprint
+        {
+            Some(existing.id.0)
+        } else {
+            None
+        }
+    })
 }
 
 /// Recursively collects all files under `root`, as relative-path entries.

@@ -74,6 +74,8 @@ pub fn run() {
             commands::packs::install_pack_from_zip,
             commands::packs::delete_pack,
             commands::packs::get_pack_preview,
+            commands::packs::toggle_pack_favorite,
+            commands::packs::touch_pack_used,
             commands::apply::apply_pack,
             commands::apply::restore_defaults,
             commands::apply::list_backups,
@@ -84,11 +86,14 @@ pub fn run() {
             commands::presets::update_preset_name,
             commands::presets::delete_preset,
             commands::presets::apply_preset,
+            commands::presets::duplicate_preset,
+            commands::presets::toggle_preset_favorite,
             commands::presets::export_preset_to_file,
             commands::presets::import_preset_from_file,
             commands::settings::set_auto_start,
             commands::settings::set_tray_enabled,
             commands::settings::open_accessibility_settings,
+            commands::settings::open_data_folder,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

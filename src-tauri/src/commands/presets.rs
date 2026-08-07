@@ -74,7 +74,69 @@ pub async fn apply_preset(store: State<'_, Arc<Store>>, id: String) -> CmdResult
         .get_preset(&id)
         .ok_or_else(|| not_found_err("preset not found"))?;
     let sanitized = sanitize_scheme(&preset.scheme);
-    apply_with_backup(&store, sanitized, "apply preset", None)
+    let report = apply_with_backup(&store, sanitized, "apply preset", None)?;
+
+    // Record usage so the UI can surface "recently used" presets.
+    let mut preset = preset;
+    preset.last_used_at = Some(now_ms());
+    store.upsert_preset(&preset)?;
+    Ok(report)
+}
+
+/// Duplicates a preset as a copy named "<name> (copy)".
+#[tauri::command]
+pub async fn duplicate_preset(store: State<'_, Arc<Store>>, id: String) -> CmdResult<CursorPreset> {
+    let source = store
+        .get_preset(&id)
+        .ok_or_else(|| not_found_err("preset not found"))?;
+    let name = unique_copy_name(&store, &source.name);
+    let now = now_ms();
+    let preset = CursorPreset {
+        id: Uuid::new_v4().to_string(),
+        name,
+        created_at: now,
+        updated_at: now,
+        scheme: source.scheme,
+        favorite: false,
+        last_used_at: None,
+    };
+    store.upsert_preset(&preset)?;
+    Ok(preset)
+}
+
+/// Toggles the favorite flag of a preset.
+#[tauri::command]
+pub async fn toggle_preset_favorite(
+    store: State<'_, Arc<Store>>,
+    id: String,
+) -> CmdResult<CursorPreset> {
+    let mut preset = store
+        .get_preset(&id)
+        .ok_or_else(|| not_found_err("preset not found"))?;
+    preset.favorite = !preset.favorite;
+    preset.updated_at = now_ms();
+    store.upsert_preset(&preset)?;
+    Ok(preset)
+}
+
+/// Builds a "name (copy)", "name (copy 2)", … that does not collide.
+fn unique_copy_name(store: &Store, base: &str) -> String {
+    let existing: Vec<String> = store
+        .list_presets()
+        .iter()
+        .map(|p| p.name.clone())
+        .collect();
+    for i in 1.. {
+        let candidate = if i == 1 {
+            format!("{base} (copy)")
+        } else {
+            format!("{base} (copy {i})")
+        };
+        if !existing.iter().any(|n| n.eq_ignore_ascii_case(&candidate)) {
+            return candidate;
+        }
+    }
+    unreachable!("loop always returns")
 }
 
 /// Exports a preset as a JSON document to the given file path.
@@ -129,6 +191,8 @@ fn create_preset_with_scheme(
         created_at: now,
         updated_at: now,
         scheme,
+        favorite: false,
+        last_used_at: None,
     };
     store.upsert_preset(&preset)?;
     Ok(preset)

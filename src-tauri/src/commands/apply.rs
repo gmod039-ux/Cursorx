@@ -25,6 +25,11 @@ pub async fn apply_pack(store: State<'_, Arc<Store>>, id: String) -> CmdResult<A
         .ok_or_else(|| not_found_err("cursor pack not found"))?;
     let resolved = crate::storage::packs::resolve_scheme(&store, &pack);
     let report = apply_with_backup(&store, resolved, "apply pack", Some(pack_id.0.clone()))?;
+
+    // Record usage so the UI can surface "recently used" packs.
+    let mut pack = pack;
+    pack.last_used_at = Some(crate::domain::now_ms());
+    store.upsert_pack(&pack)?;
     Ok(report)
 }
 

@@ -4,7 +4,7 @@ use serde::Serialize;
 ///
 /// Every backend command returns `Result<T, AppError>`. The serialized
 /// shape is mirrored by `BridgeError` in `src/lib/types.ts`.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppError {
     pub code: AppErrorCode,
@@ -34,7 +34,7 @@ impl AppError {
 /// variants (`InvalidCursorFile`, `ApplyFailed`) are only ever constructed by
 /// the Windows provider, so the analyzer is told not to flag them when
 /// compiling on another platform.
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 #[allow(dead_code)]
 pub enum AppErrorCode {

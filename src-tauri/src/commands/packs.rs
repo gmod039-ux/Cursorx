@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use tauri::State;
 
-use crate::domain::pack::{CursorPack, PackId, PackPreview, PreviewSlot};
+use crate::domain::now_ms;
+use crate::domain::pack::{CursorPack, ImportOutcome, PackId, PackPreview, PreviewSlot};
 use crate::error::{not_found_err, CmdResult};
 use crate::storage::{packs, Store};
 
@@ -56,7 +57,7 @@ pub async fn get_pack_preview(store: State<'_, Arc<Store>>, id: String) -> CmdRe
 pub async fn install_pack_from_folder(
     store: State<'_, Arc<Store>>,
     path: String,
-) -> CmdResult<CursorPack> {
+) -> CmdResult<ImportOutcome> {
     packs::import_from_folder(&store, &PathBuf::from(path))
 }
 
@@ -66,7 +67,7 @@ pub async fn install_pack_from_folder(
 pub async fn install_pack_from_zip(
     store: State<'_, Arc<Store>>,
     path: String,
-) -> CmdResult<CursorPack> {
+) -> CmdResult<ImportOutcome> {
     packs::import_from_zip(&store, &PathBuf::from(path))
 }
 
@@ -75,4 +76,33 @@ pub async fn install_pack_from_zip(
 pub async fn delete_pack(store: State<'_, Arc<Store>>, id: String) -> CmdResult<()> {
     store.remove_pack(&PackId(id))?;
     Ok(())
+}
+
+/// Toggles the favorite flag of an installed pack.
+#[tauri::command]
+pub async fn toggle_pack_favorite(
+    store: State<'_, Arc<Store>>,
+    id: String,
+) -> CmdResult<CursorPack> {
+    let pack_id = PackId(id);
+    let mut pack = store
+        .get_pack(&pack_id)
+        .ok_or_else(|| not_found_err("cursor pack not found"))?;
+    pack.favorite = !pack.favorite;
+    pack.updated_at = now_ms();
+    store.upsert_pack(&pack)?;
+    Ok(pack)
+}
+
+/// Marks a pack as just used (feeds the "recent packs" surface).
+#[tauri::command]
+pub async fn touch_pack_used(store: State<'_, Arc<Store>>, id: String) -> CmdResult<CursorPack> {
+    let pack_id = PackId(id);
+    let mut pack = store
+        .get_pack(&pack_id)
+        .ok_or_else(|| not_found_err("cursor pack not found"))?;
+    pack.last_used_at = Some(now_ms());
+    pack.updated_at = now_ms();
+    store.upsert_pack(&pack)?;
+    Ok(pack)
 }

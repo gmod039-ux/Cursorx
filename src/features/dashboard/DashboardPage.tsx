@@ -12,6 +12,8 @@ import {
   Play,
   CheckCircle2,
   AlertTriangle,
+  MousePointer2,
+  Clock,
 } from "lucide-react";
 import { useAppStore } from "@/store";
 import { useNavigationStore } from "@/store/navigation";
@@ -19,8 +21,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CursorXLogo } from "@/components/CursorXLogo";
-import { formatDateTime } from "@/lib/utils";
-import type { BridgeError } from "@/lib/types";
+import { formatDateTime, formatRelativeTime } from "@/lib/utils";
+import type { BridgeError, CursorPack } from "@/lib/types";
 
 const stagger = {
   hidden: {},
@@ -84,6 +86,30 @@ function BackupRow({ id, createdAt, reason }: { id: string; createdAt: number; r
         </Button>
       </div>
     </div>
+  );
+}
+
+function RecentPackRow({ pack }: { pack: CursorPack }) {
+  const openPreview = useNavigationStore((s) => s.openPreview);
+  return (
+    <button
+      onClick={() => openPreview(pack.id)}
+      className="group flex items-center gap-3 rounded-lg border border-border-subtle bg-surface/40 px-4 py-3 text-left transition-colors duration-150 hover:border-accent-500/40 hover:bg-surface/60"
+    >
+      <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent-500/15">
+        <MousePointer2 className="size-4 text-accent-300" />
+      </div>
+      <div className="flex min-w-0 flex-col">
+        <span className="truncate text-[13px] font-medium text-fg-100">{pack.name}</span>
+        <span className="flex items-center gap-1 text-[11px] text-fg-500">
+          <Clock className="size-3" />
+          {pack.lastUsedAt ? `used ${formatRelativeTime(pack.lastUsedAt)}` : "never applied"}
+        </span>
+      </div>
+      <span className="ml-auto text-[11px] text-fg-500 transition-colors group-hover:text-accent-300">
+        Preview
+      </span>
+    </button>
   );
 }
 
@@ -257,6 +283,42 @@ export function DashboardPage() {
           </CardContent>
         </Card>
       </motion.div>
+
+      {/* Recent packs */}
+      {packs.length > 0 && (
+        <motion.div variants={fadeUp}>
+          <Card>
+            <CardContent className="flex flex-col gap-4 p-6">
+              <div className="flex items-center justify-between">
+                <div className="flex flex-col gap-1">
+                  <h2 className="text-[15px] font-semibold tracking-tight text-fg-100">
+                    Recently used
+                  </h2>
+                  <p className="text-[12px] text-fg-500">
+                    Packs you applied or used most recently.
+                  </p>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="gap-1.5 text-fg-400"
+                  onClick={() => setView("packs")}
+                >
+                  All packs <ArrowRight className="size-4" />
+                </Button>
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {[...packs]
+                  .sort((a, b) => (b.lastUsedAt ?? 0) - (a.lastUsedAt ?? 0))
+                  .slice(0, 4)
+                  .map((pack) => (
+                    <RecentPackRow key={pack.id} pack={pack} />
+                  ))}
+              </div>
+            </CardContent>
+          </Card>
+        </motion.div>
+      )}
 
       {/* Backups */}
       <motion.div variants={fadeUp}>

@@ -54,6 +54,29 @@ pub struct CursorPack {
     pub source: PackSource,
     /// Slot → file mapping, files relative to the pack directory.
     pub scheme: CursorScheme,
+    /// Whether the user bookmarked the pack in the UI.
+    #[serde(default)]
+    pub favorite: bool,
+    /// Unix timestamp (milliseconds) when the pack was last applied, if ever.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_used_at: Option<i64>,
+}
+
+/// Outcome of a pack import, including validation and duplicate detection.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportOutcome {
+    /// The installed pack (already persisted).
+    pub pack: CursorPack,
+    /// Number of cursor files found in the source.
+    pub files_found: usize,
+    /// Number of system slots the pack maps to cursor files.
+    pub mapped_slots: usize,
+    /// Id of an existing pack this import is a likely duplicate of, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duplicate_of: Option<String>,
+    /// Non-fatal issues discovered while importing.
+    pub warnings: Vec<String>,
 }
 
 /// Preview-ready view of an installed pack, with file paths resolved to

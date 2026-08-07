@@ -56,3 +56,17 @@ pub async fn open_accessibility_settings() -> CmdResult<()> {
         ))
     }
 }
+
+/// Reveals the CursorX data folder (packs, presets, backups) in the system
+/// file manager.
+#[tauri::command]
+pub async fn open_data_folder(store: State<'_, Arc<Store>>) -> CmdResult<()> {
+    let dir = store.root().to_path_buf();
+    tauri_plugin_opener::reveal_item_in_dir(&dir).map_err(|e| {
+        crate::error::AppError::new(
+            crate::error::AppErrorCode::Io,
+            "failed to reveal data folder",
+        )
+        .with_detail(e.to_string())
+    })
+}

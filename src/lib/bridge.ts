@@ -7,6 +7,7 @@ import type {
   BridgeResult,
   CursorPack,
   CursorPreset,
+  ImportOutcome,
   PackPreview,
   PlatformInfo,
 } from "./types";
@@ -99,16 +100,24 @@ export function updateAppSettings(
 
 /* --- Packs --------------------------------------------------------- */
 
-export function installPackFromFolder(path: string): Promise<BridgeResult<CursorPack>> {
-  return invokeCommand<CursorPack>("install_pack_from_folder", { path });
+export function installPackFromFolder(path: string): Promise<BridgeResult<ImportOutcome>> {
+  return invokeCommand<ImportOutcome>("install_pack_from_folder", { path });
 }
 
-export function installPackFromZip(path: string): Promise<BridgeResult<CursorPack>> {
-  return invokeCommand<CursorPack>("install_pack_from_zip", { path });
+export function installPackFromZip(path: string): Promise<BridgeResult<ImportOutcome>> {
+  return invokeCommand<ImportOutcome>("install_pack_from_zip", { path });
 }
 
 export function deletePack(id: string): Promise<BridgeResult<null>> {
   return invokeCommand<null>("delete_pack", { id });
+}
+
+export function togglePackFavorite(id: string): Promise<BridgeResult<CursorPack>> {
+  return invokeCommand<CursorPack>("toggle_pack_favorite", { id });
+}
+
+export function touchPackUsed(id: string): Promise<BridgeResult<CursorPack>> {
+  return invokeCommand<CursorPack>("touch_pack_used", { id });
 }
 
 export function getPackPreview(id: string): Promise<BridgeResult<PackPreview>> {
@@ -158,6 +167,14 @@ export function deletePreset(id: string): Promise<BridgeResult<null>> {
   return invokeCommand<null>("delete_preset", { id });
 }
 
+export function duplicatePreset(id: string): Promise<BridgeResult<CursorPreset>> {
+  return invokeCommand<CursorPreset>("duplicate_preset", { id });
+}
+
+export function togglePresetFavorite(id: string): Promise<BridgeResult<CursorPreset>> {
+  return invokeCommand<CursorPreset>("toggle_preset_favorite", { id });
+}
+
 export function applyPreset(id: string): Promise<BridgeResult<ApplyReport>> {
   return invokeCommand<ApplyReport>("apply_preset", { id });
 }
@@ -182,4 +199,9 @@ export function setTrayEnabled(enabled: boolean): Promise<BridgeResult<AppSettin
 
 export function openAccessibilitySettings(): Promise<BridgeResult<null>> {
   return invokeCommand<null>("open_accessibility_settings");
+}
+
+/** Reveals the CursorX data folder in the system file manager. */
+export function openDataFolder(): Promise<BridgeResult<null>> {
+  return invokeCommand<null>("open_data_folder");
 }

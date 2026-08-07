@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import {
   Bookmark,
@@ -13,14 +13,20 @@ import {
   AlertTriangle,
   Check,
   X,
+  Star,
+  Copy,
+  Search,
 } from "lucide-react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import type { BridgeError, CursorPreset } from "@/lib/types";
 import { useAppStore } from "@/store";
+import { useToastStore } from "@/store/toast";
+import { PageHeader, EmptyState } from "@/components/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { formatDate } from "@/lib/utils";
+import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 
 interface PresetRowProps {
   preset: CursorPreset;
@@ -31,6 +37,9 @@ function PresetRow({ preset }: PresetRowProps) {
   const deletePreset = useAppStore((s) => s.deletePreset);
   const applyPreset = useAppStore((s) => s.applyPreset);
   const exportPreset = useAppStore((s) => s.exportPreset);
+  const duplicatePreset = useAppStore((s) => s.duplicatePreset);
+  const togglePresetFavorite = useAppStore((s) => s.togglePresetFavorite);
+  const toast = useToastStore((s) => s.toast);
   const supportsApply = useAppStore((s) => s.platform?.supportsSystemCursor ?? false);
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState(preset.name);
@@ -64,6 +73,14 @@ function PresetRow({ preset }: PresetRowProps) {
     setConfirmingDelete(false);
   }
 
+  async function handleDuplicate() {
+    setBusy(true);
+    const res = await duplicatePreset(preset.id);
+    setBusy(false);
+    if (res.ok) toast("success", `Duplicated as "${res.data.name}".`);
+    else setError(res.error);
+  }
+
   async function handleExport() {
     const path = await save({
       title: "Export preset",
@@ -81,8 +98,9 @@ function PresetRow({ preset }: PresetRowProps) {
     setBusy(true);
     setError(null);
     const res = await applyPreset(preset.id);
-    if (!res.ok) setError(res.error);
     setBusy(false);
+    if (res.ok) toast("success", `${preset.name} applied.`);
+    else if (res.error) setError(res.error);
   }
 
   return (
@@ -113,9 +131,12 @@ function PresetRow({ preset }: PresetRowProps) {
             </div>
           ) : (
             <>
-              <span className="truncate text-[13px] font-medium text-fg-100">{preset.name}</span>
+              <span className="flex items-center gap-2 truncate text-[13px] font-medium text-fg-100">
+                <span className="truncate">{preset.name}</span>
+                {preset.favorite && <Star className="size-3.5 shrink-0 fill-current text-amber-400" />}
+              </span>
               <span className="flex items-center gap-2 text-[12px] text-fg-500">
-                saved {formatDate(preset.createdAt)}
+                saved {new Date(preset.createdAt).toLocaleDateString()}
                 <Badge variant="accent" className="px-1.5 py-0">
                   {preset.scheme.entries.length} slots
                 </Badge>
@@ -127,6 +148,21 @@ function PresetRow({ preset }: PresetRowProps) {
 
       <div className="flex shrink-0 items-center gap-1.5">
         {error && <AlertTriangle className="size-4 text-danger" />}
+        <Button
+          variant="ghost"
+          size="iconSm"
+          className="text-fg-500"
+          title={preset.favorite ? "Remove from favorites" : "Add to favorites"}
+          onClick={async () => {
+            const res = await togglePresetFavorite(preset.id);
+            if (res.ok) toast(res.data.favorite ? "success" : "info", res.data.favorite ? "Favorited" : "Unfavorited");
+          }}
+        >
+          <Star className={cn("size-4", preset.favorite && "fill-current text-amber-400")} />
+        </Button>
+        <Button variant="ghost" size="sm" className="gap-1.5" onClick={() => void handleDuplicate()} disabled={busy}>
+          <Copy className="size-4" /> Duplicate
+        </Button>
         <Button
           variant="ghost"
           size="sm"
@@ -177,7 +213,14 @@ export function PresetsPage() {
   const [name, setName] = useState("");
   const [packId, setPackId] = useState("");
   const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState("");
   const [feedback, setFeedback] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return presets;
+    return presets.filter((p) => p.name.toLowerCase().includes(q));
+  }, [presets, query]);
 
   function show(kind: "ok" | "error", text: string) {
     setFeedback({ kind, text });
@@ -228,24 +271,17 @@ export function PresetsPage() {
       transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
       className="flex h-full flex-col gap-6 overflow-y-auto p-8"
     >
-      <div className="flex items-center justify-between">
-        <div className="flex flex-col gap-2">
-          <div className="flex items-center gap-3">
-            <div className="flex size-10 items-center justify-center rounded-xl glass-card">
-              <Bookmark className="size-5 text-accent-300" />
-            </div>
-            <h1 className="text-2xl font-semibold tracking-tight text-fg-100">Presets</h1>
-            <Badge variant="accent">{presets.length}</Badge>
-          </div>
-          <p className="max-w-prose text-[13px] leading-relaxed text-fg-400">
-            Save unlimited cursor presets, export them, and share or re-import them
-            whenever you need.
-          </p>
-        </div>
-        <Button variant="secondary" className="gap-2" onClick={() => void handleImport()} disabled={busy}>
-          <Upload className="size-4" /> Import preset
-        </Button>
-      </div>
+      <PageHeader
+        icon={Bookmark}
+        title="Presets"
+        description="Save unlimited cursor presets, export them, and share or re-import them whenever you need."
+        badge={<Badge variant="accent">{presets.length}</Badge>}
+        actions={
+          <Button variant="secondary" className="gap-2" onClick={() => void handleImport()} disabled={busy}>
+            <Upload className="size-4" /> Import preset
+          </Button>
+        }
+      />
 
       {feedback && (
         <Card className={feedback.kind === "ok" ? "border-success/30" : "border-danger/30"}>
@@ -322,19 +358,35 @@ export function PresetsPage() {
           </CardContent>
         </Card>
       ) : presets.length === 0 ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border-strong/50 bg-surface/30">
-          <Bookmark className="size-10 text-fg-500" />
-          <span className="text-[13px] font-medium text-fg-400">No presets yet</span>
-          <p className="max-w-sm text-center text-[12px] leading-relaxed text-fg-500">
-            Save the current scheme or one from a pack above, or import a preset file
-            you have shared.
-          </p>
-        </div>
+        <EmptyState
+          icon={Bookmark}
+          title="No presets yet"
+          description="Save the current scheme or one from a pack above, or import a preset file you have shared."
+        />
       ) : (
-        <div className="flex flex-col gap-2">
-          {presets.map((preset) => (
-            <PresetRow key={preset.id} preset={preset} />
-          ))}
+        <div className="flex flex-col gap-4">
+          <div className="relative max-w-xs">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-fg-500" />
+            <Input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search presets…"
+              className="pl-9"
+            />
+          </div>
+          {visible.length === 0 ? (
+            <EmptyState
+              icon={Search}
+              title="No presets match"
+              description="Try a different search term."
+            />
+          ) : (
+            <div className="flex flex-col gap-2">
+              {visible.map((preset) => (
+                <PresetRow key={preset.id} preset={preset} />
+              ))}
+            </div>
+          )}
         </div>
       )}
     </motion.div>

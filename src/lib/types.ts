@@ -73,6 +73,24 @@ export interface CursorPack {
   updatedAt: number;
   source: PackSource;
   scheme: CursorScheme;
+  /** whether the user bookmarked the pack in the UI */
+  favorite: boolean;
+  /** timestamp of the last apply, if ever */
+  lastUsedAt?: number;
+}
+
+/** Outcome of a pack import, including validation and duplicate detection. */
+export interface ImportOutcome {
+  /** the installed pack (already persisted) */
+  pack: CursorPack;
+  /** number of cursor files found in the source */
+  filesFound: number;
+  /** number of system slots the pack maps to cursor files */
+  mappedSlots: number;
+  /** id of an existing pack this import is a likely duplicate of */
+  duplicateOf?: string;
+  /** non-fatal issues discovered while importing */
+  warnings: string[];
 }
 
 /** A user-named snapshot of a complete cursor scheme. */
@@ -82,6 +100,10 @@ export interface CursorPreset {
   createdAt: number;
   updatedAt: number;
   scheme: CursorScheme;
+  /** whether the user bookmarked the preset in the UI */
+  favorite: boolean;
+  /** timestamp of the last apply, if ever */
+  lastUsedAt?: number;
 }
 
 /** Persisted application settings. */
