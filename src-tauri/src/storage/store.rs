@@ -199,7 +199,7 @@ impl Store {
 }
 
 /// Serializes `value` to the file at `path` through a temp file + rename.
-fn write_json_atomic(path: &Path, value: &impl Serialize) -> CmdResult<()> {
+pub(crate) fn write_json_atomic(path: &Path, value: &impl Serialize) -> CmdResult<()> {
     let parent = path.parent().ok_or_else(|| {
         AppError::new(AppErrorCode::Database, "storage document has no parent directory")
     })?;

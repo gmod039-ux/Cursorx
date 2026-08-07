@@ -92,3 +92,16 @@ pub fn unsupported(operation: &str) -> AppError {
         format!("{operation} is not supported on this platform"),
     )
 }
+
+/// Outcome of a mutating operation (apply / restore), reported to the UI.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApplyReport {
+    /// Id of the automatic backup taken before the change, if enabled.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub backup_id: Option<String>,
+    /// Number of cursor slots that were written to the system.
+    pub slots_changed: usize,
+    /// The scheme that was applied (files resolved to absolute paths).
+    pub scheme: CursorScheme,
+}

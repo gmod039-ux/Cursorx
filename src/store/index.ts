@@ -1,13 +1,20 @@
 import { create } from "zustand";
 import {
+  applyPack as applyPackBridge,
+  deleteBackup,
   getAppSettings,
   getPlatformInfo,
+  listBackups,
   listPacks,
   listPresets,
+  restoreBackup as restoreBackupBridge,
+  restoreDefaults as restoreDefaultsBridge,
   updateAppSettings,
 } from "@/lib/bridge";
 import type {
   AppSettings,
+  ApplyReport,
+  BackupRecord,
   BridgeError,
   BridgeResult,
   CursorPack,
@@ -32,16 +39,27 @@ interface AppState {
   updateSettings: (
     patch: Partial<AppSettings>,
   ) => Promise<BridgeResult<AppSettings>>;
+  refreshSettings: () => Promise<void>;
 
   /** installed packs (storage layer) */
   packs: CursorPack[];
   packsLoading: boolean;
   refreshPacks: () => Promise<void>;
+  /** applies a pack to the system; refreshes settings/packs afterwards */
+  applyPack: (id: string) => Promise<BridgeResult<ApplyReport>>;
 
   /** saved presets (storage layer) */
   presets: CursorPreset[];
   presetsLoading: boolean;
   refreshPresets: () => Promise<void>;
+
+  /** automatic scheme snapshots */
+  backups: BackupRecord[];
+  backupsLoading: boolean;
+  refreshBackups: () => Promise<void>;
+  restoreDefaults: () => Promise<BridgeResult<ApplyReport>>;
+  restoreBackup: (id: string) => Promise<BridgeResult<ApplyReport>>;
+  deleteBackup: (id: string) => Promise<BridgeResult<null>>;
 
   /** hydrate all backend state at startup */
   bootstrap: () => Promise<void>;
@@ -56,13 +74,18 @@ export const useAppStore = create<AppState>((set, get) => ({
   settingsLoading: true,
   theme: "dark",
   updateSettings: async (patch) => {
-    const current = get().settings ?? (await getAppSettings().then((r) => (r.ok ? r.data : null)));
+    const current =
+      get().settings ?? (await getAppSettings().then((r) => (r.ok ? r.data : null)));
     const next: AppSettings = { ...(current ?? ({} as AppSettings)), ...patch };
     const result = await updateAppSettings(next);
     if (result.ok) {
       set({ settings: result.data, theme: normalizeTheme(result.data.theme) });
     }
     return result;
+  },
+  refreshSettings: async () => {
+    const result = await getAppSettings();
+    if (result.ok) set({ settings: result.data, theme: normalizeTheme(result.data.theme) });
   },
 
   packs: [],
@@ -73,6 +96,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (result.ok) set({ packs: result.data, packsLoading: false });
     else set({ packsLoading: false });
   },
+  applyPack: async (id) => {
+    const result = await applyPackBridge(id);
+    if (result.ok) {
+      await Promise.all([get().refreshSettings(), get().refreshPacks()]);
+    }
+    return result;
+  },
 
   presets: [],
   presetsLoading: true,
@@ -81,6 +111,34 @@ export const useAppStore = create<AppState>((set, get) => ({
     const result = await listPresets();
     if (result.ok) set({ presets: result.data, presetsLoading: false });
     else set({ presetsLoading: false });
+  },
+
+  backups: [],
+  backupsLoading: true,
+  refreshBackups: async () => {
+    set({ backupsLoading: true });
+    const result = await listBackups();
+    if (result.ok) set({ backups: result.data, backupsLoading: false });
+    else set({ backupsLoading: false });
+  },
+  restoreDefaults: async () => {
+    const result = await restoreDefaultsBridge();
+    if (result.ok) {
+      await Promise.all([get().refreshSettings(), get().refreshBackups()]);
+    }
+    return result;
+  },
+  restoreBackup: async (id) => {
+    const result = await restoreBackupBridge(id);
+    if (result.ok) {
+      await Promise.all([get().refreshSettings(), get().refreshBackups()]);
+    }
+    return result;
+  },
+  deleteBackup: async (id) => {
+    const result = await deleteBackup(id);
+    if (result.ok) await get().refreshBackups();
+    return result;
   },
 
   bootstrap: async () => {
@@ -104,7 +162,11 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ settingsLoading: false });
     }
 
-    await Promise.all([get().refreshPacks(), get().refreshPresets()]);
+    await Promise.all([
+      get().refreshPacks(),
+      get().refreshPresets(),
+      get().refreshBackups(),
+    ]);
   },
 }));
 

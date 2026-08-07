@@ -1,3 +1,4 @@
+pub mod backup;
 pub mod cursor;
 pub mod pack;
 pub mod preset;

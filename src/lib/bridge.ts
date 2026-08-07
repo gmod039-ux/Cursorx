@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   AppSettings,
+  ApplyReport,
+  BackupRecord,
   BridgeError,
   BridgeResult,
   CursorPack,
@@ -113,4 +115,26 @@ export function installPackFromZip(path: string): Promise<BridgeResult<CursorPac
 
 export function deletePack(id: string): Promise<BridgeResult<null>> {
   return invokeCommand<null>("delete_pack", { id });
+}
+
+/* --- Apply & backups ---------------------------------------------- */
+
+export function applyPack(id: string): Promise<BridgeResult<ApplyReport>> {
+  return invokeCommand<ApplyReport>("apply_pack", { id });
+}
+
+export function restoreDefaults(): Promise<BridgeResult<ApplyReport>> {
+  return invokeCommand<ApplyReport>("restore_defaults");
+}
+
+export function listBackups(): Promise<BridgeResult<BackupRecord[]>> {
+  return invokeCommand<BackupRecord[]>("list_backups");
+}
+
+export function restoreBackup(id: string): Promise<BridgeResult<ApplyReport>> {
+  return invokeCommand<ApplyReport>("restore_backup", { id });
+}
+
+export function deleteBackup(id: string): Promise<BridgeResult<null>> {
+  return invokeCommand<null>("delete_backup", { id });
 }

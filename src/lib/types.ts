@@ -108,3 +108,21 @@ export const DEFAULT_SETTINGS: AppSettings = {
   startMinimized: false,
   lastActivePackId: undefined,
 };
+
+/** Outcome of an apply / restore operation. */
+export interface ApplyReport {
+  /** id of the automatic backup taken before the change, if enabled */
+  backupId?: string;
+  /** number of cursor slots written to the system */
+  slotsChanged: number;
+  /** the scheme that was applied (absolute file paths) */
+  scheme: CursorScheme;
+}
+
+/** A scheme snapshot taken before a mutating operation. */
+export interface BackupRecord {
+  id: string;
+  createdAt: number;
+  reason?: string;
+  scheme: CursorScheme;
+}

@@ -1,8 +1,17 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
-import { MousePointer2, Trash2, FolderOpen, FileArchive, Eye } from "lucide-react";
+import {
+  MousePointer2,
+  Trash2,
+  FolderOpen,
+  FileArchive,
+  Eye,
+  Play,
+  Loader2,
+  AlertTriangle,
+} from "lucide-react";
 import { deletePack } from "@/lib/bridge";
-import type { CursorPack } from "@/lib/types";
+import type { BridgeError, CursorPack } from "@/lib/types";
 import { useAppStore } from "@/store";
 import { useNavigationStore } from "@/store/navigation";
 import { Card, CardContent } from "@/components/ui/card";
@@ -27,9 +36,16 @@ interface PackCardProps {
 
 function PackCard({ pack }: PackCardProps) {
   const refreshPacks = useAppStore((s) => s.refreshPacks);
+  const applyPack = useAppStore((s) => s.applyPack);
   const setView = useNavigationStore((s) => s.setView);
+  const supportsApply = useAppStore((s) => s.platform?.supportsSystemCursor ?? false);
+  const activePackId = useAppStore((s) => s.settings?.lastActivePackId);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [applying, setApplying] = useState(false);
+  const [applyError, setApplyError] = useState<BridgeError | null>(null);
+
+  const isActive = activePackId === pack.id;
 
   async function handleDelete() {
     if (!confirming) {
@@ -38,14 +54,26 @@ function PackCard({ pack }: PackCardProps) {
       return;
     }
     setBusy(true);
-    await deletePack(pack.id);
-    await refreshPacks();
+    const res = await deletePack(pack.id);
+    if (res.ok) await refreshPacks();
     setBusy(false);
     setConfirming(false);
   }
 
+  async function handleApply() {
+    setApplying(true);
+    setApplyError(null);
+    const res = await applyPack(pack.id);
+    if (!res.ok) setApplyError(res.error);
+    setApplying(false);
+  }
+
   return (
-    <Card className="flex flex-col gap-4 transition-colors duration-200 hover:border-border-strong">
+    <Card
+      className={`flex flex-col gap-4 transition-colors duration-200 hover:border-border-strong ${
+        isActive ? "border-accent-500/40" : ""
+      }`}
+    >
       <CardContent className="flex flex-1 flex-col gap-4 p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -53,8 +81,9 @@ function PackCard({ pack }: PackCardProps) {
               <MousePointer2 className="size-5 text-accent-300" />
             </div>
             <div className="flex flex-col gap-0.5">
-              <span className="text-[15px] font-semibold tracking-tight text-fg-100">
+              <span className="flex items-center gap-2 text-[15px] font-semibold tracking-tight text-fg-100">
                 {pack.name}
+                {isActive && <Badge variant="success">Active</Badge>}
               </span>
               <span className="flex items-center gap-2 text-[12px] text-fg-400">
                 v{pack.version} · installed {formatDate(pack.installedAt)}
@@ -66,11 +95,25 @@ function PackCard({ pack }: PackCardProps) {
               {pack.scheme.entries.length} slot{pack.scheme.entries.length === 1 ? "" : "s"}
             </Badge>
             <Badge variant={pack.source.kind === "archive" ? "info" : "default"}>
-              {pack.source.kind === "archive" ? <FileArchive className="size-3" /> : <FolderOpen className="size-3" />}
+              {pack.source.kind === "archive" ? (
+                <FileArchive className="size-3" />
+              ) : (
+                <FolderOpen className="size-3" />
+              )}
               {pack.source.kind}
             </Badge>
           </div>
         </div>
+
+        {applyError && (
+          <div className="flex items-start gap-2 rounded-lg border border-danger/25 bg-danger/10 p-3">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-danger" />
+            <span className="text-[12px] leading-relaxed text-danger">
+              {applyError.message}
+              {applyError.detail ? ` — ${applyError.detail}` : ""}
+            </span>
+          </div>
+        )}
 
         <div className="mt-auto flex items-center justify-between gap-3 border-t border-border-subtle pt-4">
           <Button
@@ -91,6 +134,20 @@ function PackCard({ pack }: PackCardProps) {
             >
               <Trash2 className="size-4" />
               {confirming ? "Confirm delete" : "Delete"}
+            </Button>
+            <Button
+              size="sm"
+              className="gap-1.5"
+              onClick={() => void handleApply()}
+              disabled={applying || !supportsApply}
+              title={
+                supportsApply
+                  ? undefined
+                  : "This platform cannot replace the system cursor"
+              }
+            >
+              {applying ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-4" />}
+              {isActive ? "Re-apply" : "Apply"}
             </Button>
           </div>
         </div>
@@ -132,7 +189,9 @@ export function PacksPage() {
 
       {packsLoading ? (
         <Card>
-          <CardContent className="p-6 text-[13px] text-fg-400">Loading packs…</CardContent>
+          <CardContent className="flex items-center gap-3 p-6 text-[13px] text-fg-400">
+            <Loader2 className="size-4 animate-spin text-accent-400" /> Loading packs…
+          </CardContent>
         </Card>
       ) : packs.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border-strong/50 bg-surface/30">
