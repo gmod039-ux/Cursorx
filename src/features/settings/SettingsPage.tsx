@@ -100,12 +100,15 @@ export function SettingsPage() {
           description="Dark and light palettes are built in; system follows your OS preference."
         >
           <select
-            value={settings?.theme ?? "dark"}
+            value={settings.themeMode}
             disabled={busy}
             onChange={(e) =>
               void run(
-                () => updateSettings({ theme: e.target.value as "dark" | "light" | "system" }),
-                "Theme updated.",
+                () =>
+                  updateSettings({
+                    themeMode: e.target.value as "dark" | "light" | "system",
+                  }),
+                "Theme mode updated.",
               )
             }
             className="h-9 rounded-lg border border-border-strong bg-bg-800 px-3 text-[13px] text-fg-100 focus:border-accent-500 focus:outline-none disabled:opacity-50"
@@ -123,7 +126,7 @@ export function SettingsPage() {
           description="Snapshot the current scheme before every apply or restore."
         >
           <Switch
-            checked={settings?.backupEnabled ?? true}
+            checked={settings.backupEnabled}
             disabled={busy}
             onCheckedChange={(v) =>
               void run(
@@ -141,7 +144,7 @@ export function SettingsPage() {
             type="number"
             min={1}
             max={100}
-            value={settings?.backupsKeep ?? 10}
+            value={settings.backupsKeep}
             disabled={busy}
             onChange={(e) => {
               const v = Number(e.target.value);
@@ -160,7 +163,7 @@ export function SettingsPage() {
           description="Start CursorX automatically when you log in."
         >
           <Switch
-            checked={settings?.autoStart ?? false}
+            checked={settings.autoStart}
             disabled={busy}
             onCheckedChange={(v) =>
               void run(
@@ -175,7 +178,7 @@ export function SettingsPage() {
           description="Keep CursorX in the tray. Closing the window then hides it instead of quitting."
         >
           <Switch
-            checked={settings?.trayEnabled ?? false}
+            checked={settings.trayEnabled}
             disabled={busy}
             onCheckedChange={(v) =>
               void run(
@@ -190,8 +193,8 @@ export function SettingsPage() {
           description="Open hidden in the tray. Requires the system tray to be enabled."
         >
           <Switch
-            checked={settings?.startMinimized ?? false}
-            disabled={busy || !(settings?.trayEnabled ?? false)}
+            checked={settings.startMinimized}
+            disabled={busy || !(settings.trayEnabled)}
             onCheckedChange={(v) =>
               void run(
                 () => updateSettings({ startMinimized: v }),

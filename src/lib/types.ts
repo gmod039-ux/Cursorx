@@ -87,14 +87,43 @@ export interface CursorPreset {
 /** Persisted application settings. */
 export interface AppSettings {
   schemaVersion: number;
-  theme: "dark" | "light" | "system";
+  /** id of the active theme, see `src/lib/themes.ts` */
+  themeId: string;
+  /** brightness mode: "dark" | "light" | "system" */
+  themeMode: "dark" | "light" | "system";
+  /** accent tint applied on top of the theme */
+  accent: string;
+  /** theme ids bookmarked in the theme gallery */
+  favoriteThemes: string[];
   autoStart: boolean;
   backupEnabled: boolean;
   backupsKeep: number;
   trayEnabled: boolean;
   startMinimized: boolean;
+  animationsEnabled: boolean;
+  transparencyEnabled: boolean;
+  language: string;
+  autoUpdates: boolean;
   lastActivePackId?: string;
 }
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  schemaVersion: 2,
+  themeId: "midnight",
+  themeMode: "dark",
+  accent: "indigo",
+  favoriteThemes: [],
+  autoStart: false,
+  backupEnabled: true,
+  backupsKeep: 10,
+  trayEnabled: false,
+  startMinimized: false,
+  animationsEnabled: true,
+  transparencyEnabled: true,
+  language: "en",
+  autoUpdates: true,
+  lastActivePackId: undefined,
+};
 
 /** Outcome of an apply / restore operation. */
 export interface ApplyReport {

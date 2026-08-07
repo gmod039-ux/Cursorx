@@ -10,7 +10,7 @@ use serde::Serialize;
 use crate::domain::now_ms;
 use crate::domain::pack::{CursorPack, PackId};
 use crate::domain::preset::CursorPreset;
-use crate::domain::settings::AppSettings;
+use crate::domain::settings::{self, AppSettings};
 use crate::error::{AppError, AppErrorCode, CmdResult};
 
 /// In-memory cache backed by atomic JSON documents on disk.
@@ -49,7 +49,7 @@ impl Store {
 
         let packs = read_json_or_default::<Vec<CursorPack>>(&packs_index)?;
         let presets = read_json_or_default::<Vec<CursorPreset>>(&presets_file)?;
-        let settings = read_json_or_default::<AppSettings>(&settings_file)?;
+        let settings = read_settings(&settings_file)?;
 
         Ok(Self {
             root,
@@ -196,6 +196,31 @@ impl Store {
     pub fn set_settings(&self, settings: &AppSettings) -> CmdResult<()> {
         *self.settings.write().expect("settings lock poisoned") = settings.clone();
         write_json_atomic(&self.settings_file, settings)
+    }
+}
+
+/// Reads the settings document, migrating older schema versions to the
+/// current shape, defaulting when absent and quarantining corrupt documents.
+fn read_settings(path: &Path) -> CmdResult<AppSettings> {
+    match fs::read_to_string(path) {
+        Ok(raw) => match settings::parse_settings(&raw) {
+            Ok(value) => Ok(value),
+            Err(err) => {
+                let stamp = now_ms();
+                let quarantine = path.with_extension(format!("corrupt-{stamp}"));
+                if fs::rename(path, &quarantine).is_ok() {
+                    eprintln!(
+                        "[cursorx] storage: corrupt settings document {} quarantined as {}",
+                        path.display(),
+                        quarantine.display()
+                    );
+                }
+                eprintln!("[cursorx] storage: discarding corrupt settings document: {err}");
+                Ok(AppSettings::default())
+            }
+        },
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(AppSettings::default()),
+        Err(err) => Err(AppError::from(err)),
     }
 }
 

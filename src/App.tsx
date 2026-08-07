@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Sidebar } from "@/components/Sidebar";
 import { Badge } from "@/components/ui/badge";
-import { useAppStore } from "@/store";
+import { useAppStore, watchSystemTheme } from "@/store";
 import { useNavigationStore } from "@/store/navigation";
 import { DashboardPage } from "@/features/dashboard/DashboardPage";
 import { PacksPage } from "@/features/packs/PacksPage";
@@ -68,15 +68,17 @@ export default function App() {
     void bootstrap();
   }, [bootstrap]);
 
+  useEffect(() => watchSystemTheme(), []);
+
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-bg-950">
-      {/* Ambient background glow */}
+      {/* Ambient background glow — adapts to the active theme */}
       <div
         aria-hidden
         className="pointer-events-none fixed inset-0 z-0"
         style={{
           background:
-            "radial-gradient(60% 50% at 15% 0%, rgba(99,102,241,0.10) 0%, transparent 60%), radial-gradient(50% 40% at 90% 100%, rgba(34,211,238,0.05) 0%, transparent 60%)",
+            "radial-gradient(60% 50% at 15% 0%, color-mix(in srgb, var(--color-violet-glow) 12%, transparent) 0%, transparent 60%), radial-gradient(50% 40% at 90% 100%, color-mix(in srgb, var(--color-cyan-glow) 8%, transparent) 0%, transparent 60%)",
         }}
       />
 

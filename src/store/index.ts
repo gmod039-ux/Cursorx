@@ -30,8 +30,8 @@ import type {
   CursorPreset,
   PlatformInfo,
 } from "@/lib/types";
-
-type Theme = "dark" | "light";
+import { DEFAULT_SETTINGS } from "@/lib/types";
+import { applyTheme, type AccentId } from "@/lib/themes";
 
 interface AppState {
   /** loaded once at startup from the Rust backend */
@@ -40,11 +40,9 @@ interface AppState {
   platformError: BridgeError | null;
 
   /** persisted settings (storage layer) */
-  settings: AppSettings | null;
+  settings: AppSettings;
   settingsLoading: boolean;
-  /** dark mode first; light may be added later */
-  theme: Theme;
-  /** keep settings and the local theme in sync */
+  /** keep settings and the live theme in sync */
   updateSettings: (
     patch: Partial<AppSettings>,
   ) => Promise<BridgeResult<AppSettings>>;
@@ -89,25 +87,30 @@ export const useAppStore = create<AppState>((set, get) => ({
   platformLoading: true,
   platformError: null,
 
-  settings: null,
+  settings: DEFAULT_SETTINGS,
   settingsLoading: true,
-  theme: "dark",
   updateSettings: async (patch) => {
-    const current =
-      get().settings ?? (await getAppSettings().then((r) => (r.ok ? r.data : null)));
-    const next: AppSettings = { ...(current ?? ({} as AppSettings)), ...patch };
+    const next: AppSettings = { ...get().settings, ...patch };
     const result = await updateAppSettings(next);
     if (result.ok) {
-      applyThemeToDocument(result.data.theme);
-      set({ settings: result.data, theme: normalizeTheme(result.data.theme) });
+      applyTheme({
+        themeId: result.data.themeId,
+        mode: result.data.themeMode,
+        accent: result.data.accent as AccentId,
+      });
+      set({ settings: result.data });
     }
     return result;
   },
   refreshSettings: async () => {
     const result = await getAppSettings();
     if (result.ok) {
-      applyThemeToDocument(result.data.theme);
-      set({ settings: result.data, theme: normalizeTheme(result.data.theme) });
+      applyTheme({
+        themeId: result.data.themeId,
+        mode: result.data.themeMode,
+        accent: result.data.accent as AccentId,
+      });
+      set({ settings: result.data });
     }
   },
 
@@ -219,12 +222,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ settingsLoading: true });
     const settingsResult = await getAppSettings();
     if (settingsResult.ok) {
-      applyThemeToDocument(settingsResult.data.theme);
-      set({
-        settings: settingsResult.data,
-        theme: normalizeTheme(settingsResult.data.theme),
-        settingsLoading: false,
+      applyTheme({
+        themeId: settingsResult.data.themeId,
+        mode: settingsResult.data.themeMode,
+        accent: settingsResult.data.accent as AccentId,
       });
+      set({ settings: settingsResult.data, settingsLoading: false });
     } else {
       set({ settingsLoading: false });
     }
@@ -237,18 +240,23 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 }));
 
-function normalizeTheme(theme: string): Theme {
-  return theme === "light" ? "light" : "dark";
-}
-
-/** Applies the resolved theme to the document so the CSS tokens swap. */
-function applyThemeToDocument(theme: string): void {
-  if (typeof document === "undefined") return;
-  const resolved =
-    theme === "system"
-      ? window.matchMedia("(prefers-color-scheme: light)").matches
-        ? "light"
-        : "dark"
-      : theme;
-  document.documentElement.dataset.theme = resolved === "light" ? "light" : "dark";
+/**
+ * Reapplies the active theme whenever the OS brightness preference changes,
+ * so `themeMode: "system"` follows the OS in real time.
+ */
+export function watchSystemTheme(): () => void {
+  if (typeof window === "undefined" || !window.matchMedia) return () => {};
+  const media = window.matchMedia("(prefers-color-scheme: light)");
+  const handler = () => {
+    const { settings } = useAppStore.getState();
+    if (settings.themeMode === "system") {
+      applyTheme({
+        themeId: settings.themeId,
+        mode: settings.themeMode,
+        accent: settings.accent as AccentId,
+      });
+    }
+  };
+  media.addEventListener("change", handler);
+  return () => media.removeEventListener("change", handler);
 }
