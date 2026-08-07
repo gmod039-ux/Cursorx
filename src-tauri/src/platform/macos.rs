@@ -15,7 +15,7 @@ use crate::error::CmdResult;
 use crate::platform::provider::CursorProvider;
 
 /// Deep link to the macOS Accessibility settings pane.
-const ACCESSIBILITY_URL: &str =
+pub const ACCESSIBILITY_URL: &str =
     "x-apple.systempreferences:com.apple.Accessibility-Settings.extension";
 
 /// macOS implementation of [`CursorProvider`].
@@ -26,15 +26,6 @@ const ACCESSIBILITY_URL: &str =
 /// no public cursor-replacement API.
 #[derive(Debug, Default)]
 pub struct MacosProvider;
-
-impl MacosProvider {
-    /// Returns the deep link that opens the macOS Accessibility pane.
-    /// Intended for the frontend "Open macOS Accessibility settings"
-    /// affordance.
-    pub fn accessibility_url(&self) -> &'static str {
-        ACCESSIBILITY_URL
-    }
-}
 
 impl CursorProvider for MacosProvider {
     fn capabilities(&self) -> PlatformCapabilities {

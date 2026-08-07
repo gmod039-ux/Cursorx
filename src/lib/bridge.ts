@@ -171,3 +171,17 @@ export function exportPresetToFile(id: string, path: string): Promise<BridgeResu
 export function importPresetFromFile(path: string): Promise<BridgeResult<CursorPreset>> {
   return invokeCommand<CursorPreset>("import_preset_from_file", { path });
 }
+
+/* --- Settings ------------------------------------------------------ */
+
+export function setAutoStart(enabled: boolean): Promise<BridgeResult<AppSettings>> {
+  return invokeCommand<AppSettings>("set_auto_start", { enabled });
+}
+
+export function setTrayEnabled(enabled: boolean): Promise<BridgeResult<AppSettings>> {
+  return invokeCommand<AppSettings>("set_tray_enabled", { enabled });
+}
+
+export function openAccessibilitySettings(): Promise<BridgeResult<null>> {
+  return invokeCommand<null>("open_accessibility_settings");
+}

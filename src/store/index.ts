@@ -15,6 +15,8 @@ import {
   listPresets,
   restoreBackup as restoreBackupBridge,
   restoreDefaults as restoreDefaultsBridge,
+  setAutoStart as setAutoStartBridge,
+  setTrayEnabled as setTrayEnabledBridge,
   updateAppSettings,
   updatePresetName,
 } from "@/lib/bridge";
@@ -74,6 +76,10 @@ interface AppState {
   restoreBackup: (id: string) => Promise<BridgeResult<ApplyReport>>;
   deleteBackup: (id: string) => Promise<BridgeResult<null>>;
 
+  /** side-effectful settings (autostart/tray) */
+  setAutoStart: (enabled: boolean) => Promise<BridgeResult<AppSettings>>;
+  setTrayEnabled: (enabled: boolean) => Promise<BridgeResult<AppSettings>>;
+
   /** hydrate all backend state at startup */
   bootstrap: () => Promise<void>;
 }
@@ -92,13 +98,17 @@ export const useAppStore = create<AppState>((set, get) => ({
     const next: AppSettings = { ...(current ?? ({} as AppSettings)), ...patch };
     const result = await updateAppSettings(next);
     if (result.ok) {
+      applyThemeToDocument(result.data.theme);
       set({ settings: result.data, theme: normalizeTheme(result.data.theme) });
     }
     return result;
   },
   refreshSettings: async () => {
     const result = await getAppSettings();
-    if (result.ok) set({ settings: result.data, theme: normalizeTheme(result.data.theme) });
+    if (result.ok) {
+      applyThemeToDocument(result.data.theme);
+      set({ settings: result.data, theme: normalizeTheme(result.data.theme) });
+    }
   },
 
   packs: [],
@@ -186,6 +196,17 @@ export const useAppStore = create<AppState>((set, get) => ({
     return result;
   },
 
+  setAutoStart: async (enabled) => {
+    const result = await setAutoStartBridge(enabled);
+    if (result.ok) set({ settings: result.data });
+    return result;
+  },
+  setTrayEnabled: async (enabled) => {
+    const result = await setTrayEnabledBridge(enabled);
+    if (result.ok) set({ settings: result.data });
+    return result;
+  },
+
   bootstrap: async () => {
     set({ platformLoading: true });
     const platformResult = await getPlatformInfo();
@@ -198,6 +219,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ settingsLoading: true });
     const settingsResult = await getAppSettings();
     if (settingsResult.ok) {
+      applyThemeToDocument(settingsResult.data.theme);
       set({
         settings: settingsResult.data,
         theme: normalizeTheme(settingsResult.data.theme),
@@ -217,4 +239,16 @@ export const useAppStore = create<AppState>((set, get) => ({
 
 function normalizeTheme(theme: string): Theme {
   return theme === "light" ? "light" : "dark";
+}
+
+/** Applies the resolved theme to the document so the CSS tokens swap. */
+function applyThemeToDocument(theme: string): void {
+  if (typeof document === "undefined") return;
+  const resolved =
+    theme === "system"
+      ? window.matchMedia("(prefers-color-scheme: light)").matches
+        ? "light"
+        : "dark"
+      : theme;
+  document.documentElement.dataset.theme = resolved === "light" ? "light" : "dark";
 }

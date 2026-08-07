@@ -1,8 +1,10 @@
+mod autostart;
 mod commands;
 mod domain;
 mod error;
 mod platform;
 mod storage;
+mod tray;
 
 use tauri::Manager;
 
@@ -10,6 +12,7 @@ use tauri::Manager;
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let info = platform::PlatformInfo::current();
             eprintln!(
@@ -29,7 +32,28 @@ pub fn run() {
                 store.list_presets().len(),
                 store.root().display()
             );
-            app.manage(store);
+            app.manage(store.clone());
+
+            // System tray + close-to-tray, driven by the stored preference.
+            let settings = store.settings();
+            if settings.tray_enabled {
+                tray::ensure_tray(app.handle(), true);
+            }
+            if let Some(window) = app.get_webview_window("main") {
+                let close_window = window.clone();
+                window.on_window_event(move |event| {
+                    if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                        if close_window.app_handle().tray_by_id(tray::TRAY_ID).is_some() {
+                            api.prevent_close();
+                            let _ = close_window.hide();
+                        }
+                    }
+                });
+                if settings.start_minimized && settings.tray_enabled {
+                    let _ = window.hide();
+                }
+            }
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -57,6 +81,9 @@ pub fn run() {
             commands::presets::apply_preset,
             commands::presets::export_preset_to_file,
             commands::presets::import_preset_from_file,
+            commands::settings::set_auto_start,
+            commands::settings::set_tray_enabled,
+            commands::settings::open_accessibility_settings,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

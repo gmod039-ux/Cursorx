@@ -78,6 +78,29 @@
   }
 }
 
+/* Light theme — overrides the dark-first tokens via `data-theme="light"`.
+   Semantic/accent colors are shared; only neutrals shift. */
+[data-theme="light"] {
+  --color-bg-950: #f7f8fc;
+  --color-bg-900: #eff1f7;
+  --color-bg-850: #e9ebf3;
+  --color-bg-800: #e2e5ee;
+  --color-bg-700: #d5d9e6;
+
+  --color-surface: rgba(15, 18, 30, 0.04);
+  --color-surface-hover: rgba(15, 18, 30, 0.065);
+  --color-surface-active: rgba(15, 18, 30, 0.1);
+
+  --color-border-subtle: rgba(15, 18, 30, 0.1);
+  --color-border-strong: rgba(15, 18, 30, 0.17);
+
+  --color-fg-100: #171922;
+  --color-fg-200: #33353f;
+  --color-fg-300: #555966;
+  --color-fg-400: #7b7f8d;
+  --color-fg-500: #a4a8b5;
+}
+
 @layer base {
   * {
     border-color: var(--color-border-subtle);
