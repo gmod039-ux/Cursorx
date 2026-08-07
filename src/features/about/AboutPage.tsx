@@ -1,7 +1,6 @@
 import { motion } from "framer-motion";
 import { Info, Heart } from "lucide-react";
 import pkg from "../../../package.json";
-import { useAppStore } from "@/store";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { CursorXLogo } from "@/components/CursorXLogo";
@@ -18,8 +17,6 @@ const TECH = [
 ];
 
 export function AboutPage() {
-  const platform = useAppStore((s) => s.platform);
-
   return (
     <motion.div
       initial={{ opacity: 0, y: 12 }}
@@ -55,7 +52,7 @@ export function AboutPage() {
               before every change.
             </p>
             <span className="text-[12px] text-fg-500">
-              {pkg.name} · identifier {platform ? "com.cursorx.app" : "com.cursorx.app"}
+              {pkg.name} · identifier com.cursorx.app
             </span>
           </div>
         </CardContent>

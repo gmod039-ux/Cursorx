@@ -21,8 +21,6 @@ export interface PlatformInfo {
   /** true when the current platform can apply system cursors globally */
   supportsSystemCursor: boolean;
   capabilities: PlatformCapabilities;
-  /** true when running inside the Tauri webview (vs plain browser) */
-  isTauri?: boolean;
   /** human-readable limitation description for unsupported platforms */
   limitation?: string;
 }
@@ -97,17 +95,6 @@ export interface AppSettings {
   startMinimized: boolean;
   lastActivePackId?: string;
 }
-
-export const DEFAULT_SETTINGS: AppSettings = {
-  schemaVersion: 1,
-  theme: "dark",
-  autoStart: false,
-  backupEnabled: true,
-  backupsKeep: 10,
-  trayEnabled: false,
-  startMinimized: false,
-  lastActivePackId: undefined,
-};
 
 /** Outcome of an apply / restore operation. */
 export interface ApplyReport {

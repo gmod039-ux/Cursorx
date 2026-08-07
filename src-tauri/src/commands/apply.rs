@@ -10,7 +10,7 @@ use crate::domain::cursor::{ApplyReport, CursorScheme};
 use crate::domain::pack::PackId;
 use crate::error::{not_found_err, CmdResult};
 use crate::platform;
-use crate::storage::{Store, backups};
+use crate::storage::{backups, Store};
 
 /// Applies an installed cursor pack to the system.
 ///
@@ -24,12 +24,7 @@ pub async fn apply_pack(store: State<'_, Arc<Store>>, id: String) -> CmdResult<A
         .get_pack(&pack_id)
         .ok_or_else(|| not_found_err("cursor pack not found"))?;
     let resolved = crate::storage::packs::resolve_scheme(&store, &pack);
-    let report = apply_with_backup(
-        &store,
-        resolved,
-        "apply pack",
-        Some(pack_id.0.clone()),
-    )?;
+    let report = apply_with_backup(&store, resolved, "apply pack", Some(pack_id.0.clone()))?;
     Ok(report)
 }
 
@@ -69,10 +64,7 @@ pub async fn list_backups(store: State<'_, Arc<Store>>) -> CmdResult<Vec<BackupR
 /// Restores a previously saved backup, re-snapshotting the current scheme
 /// first (when backups are enabled).
 #[tauri::command]
-pub async fn restore_backup(
-    store: State<'_, Arc<Store>>,
-    id: String,
-) -> CmdResult<ApplyReport> {
+pub async fn restore_backup(store: State<'_, Arc<Store>>, id: String) -> CmdResult<ApplyReport> {
     let record = backups::read_backup(&store, &id)?;
     let sanitized = sanitize_scheme(&record.scheme);
     let report = apply_with_backup(&store, sanitized, "restore backup", None)?;

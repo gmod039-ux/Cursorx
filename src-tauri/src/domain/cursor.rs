@@ -44,15 +44,6 @@ pub struct CursorScheme {
     pub entries: Vec<CursorSchemeEntry>,
 }
 
-impl CursorScheme {
-    pub fn get(&self, slot: &CursorSlotId) -> Option<&Option<PathBuf>> {
-        self.entries
-            .iter()
-            .find(|e| &e.slot == slot)
-            .map(|e| &e.file)
-    }
-}
-
 /// Static capabilities that a platform exposes to the cursor manager.
 ///
 /// This is the stable, ABI-like contract consumed by the frontend and by

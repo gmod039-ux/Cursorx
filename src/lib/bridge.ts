@@ -65,13 +65,6 @@ export async function invokeCommand<T>(command: string, args?: Record<string, un
   }
 }
 
-/** Convenience wrapper that throws if the backend call failed. */
-export async function mustGet<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-  const result = await invokeCommand<T>(command, args);
-  if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`);
-  return result.data;
-}
-
 export function getPlatformInfo(): Promise<BridgeResult<PlatformInfo>> {
   return invokeCommand<PlatformInfo>("get_platform_info");
 }

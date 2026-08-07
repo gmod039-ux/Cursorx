@@ -19,6 +19,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CursorXLogo } from "@/components/CursorXLogo";
+import { formatDateTime } from "@/lib/utils";
 import type { BridgeError } from "@/lib/types";
 
 const stagger = {
@@ -34,19 +35,6 @@ const fadeUp = {
     transition: { duration: 0.5, ease: [0.16, 1, 0.3, 1] as const },
   },
 };
-
-function formatDate(ms: number): string {
-  try {
-    return new Date(ms).toLocaleString(undefined, {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  } catch {
-    return "";
-  }
-}
 
 function BackupRow({ id, createdAt, reason }: { id: string; createdAt: number; reason?: string }) {
   const restoreBackup = useAppStore((s) => s.restoreBackup);
@@ -71,7 +59,7 @@ function BackupRow({ id, createdAt, reason }: { id: string; createdAt: number; r
           <span className="truncate text-[13px] font-medium text-fg-100">
             {reason ?? "Scheme snapshot"}
           </span>
-          <span className="text-[12px] text-fg-500">{formatDate(createdAt)}</span>
+          <span className="text-[12px] text-fg-500">{formatDateTime(createdAt)}</span>
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-2">

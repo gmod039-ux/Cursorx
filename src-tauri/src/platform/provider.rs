@@ -1,5 +1,5 @@
 use crate::domain::cursor::{CursorScheme, PlatformCapabilities};
-use crate::error::{CmdResult};
+use crate::error::CmdResult;
 use std::path::Path;
 
 /// The set of operations a cursor platform must implement.
@@ -35,7 +35,9 @@ pub trait CursorProvider: Send + Sync {
     ///
     /// This is the low-level primitive used by live preview prior to a full
     /// `apply_scheme` commit. On platforms without a global cursor this must
-    /// be unsupported.
+    /// be unsupported. Not currently wired to a command; kept as the
+    /// documented primitive for the upcoming single-slot live-preview flow.
+    #[allow(dead_code)]
     fn apply_slot(&self, slot: &str, file: &Path) -> CmdResult<()>;
 
     /// Restores the platform's built-in default cursors, discarding any

@@ -10,8 +10,14 @@ use crate::domain::cursor::PlatformCapabilities;
 pub use provider::CursorProvider;
 
 /// Target platform, normalized for the frontend.
+///
+/// Only the variant for the compiled target is ever constructed at runtime;
+/// the remaining variants are part of the stable serialized contract (they can
+/// arrive from a frontend or be compiled on another OS), so the analyzer is
+/// told not to flag them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
+#[allow(dead_code)]
 pub enum TargetPlatform {
     Windows,
     Macos,

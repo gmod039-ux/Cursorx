@@ -43,7 +43,11 @@ pub fn run() {
                 let close_window = window.clone();
                 window.on_window_event(move |event| {
                     if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                        if close_window.app_handle().tray_by_id(tray::TRAY_ID).is_some() {
+                        if close_window
+                            .app_handle()
+                            .tray_by_id(tray::TRAY_ID)
+                            .is_some()
+                        {
                             api.prevent_close();
                             let _ = close_window.hide();
                         }

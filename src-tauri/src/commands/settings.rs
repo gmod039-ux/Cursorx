@@ -11,10 +11,7 @@ use crate::{autostart, tray};
 
 /// Toggles launch-at-sign-in and persists the preference.
 #[tauri::command]
-pub async fn set_auto_start(
-    store: State<'_, Arc<Store>>,
-    enabled: bool,
-) -> CmdResult<AppSettings> {
+pub async fn set_auto_start(store: State<'_, Arc<Store>>, enabled: bool) -> CmdResult<AppSettings> {
     autostart::set_autostart(enabled)?;
     let mut settings = store.settings();
     settings.auto_start = enabled;
@@ -42,17 +39,14 @@ pub async fn set_tray_enabled(
 pub async fn open_accessibility_settings() -> CmdResult<()> {
     #[cfg(target_os = "macos")]
     {
-        tauri_plugin_opener::open_url(
-            crate::platform::macos::ACCESSIBILITY_URL,
-            None::<&str>,
-        )
-        .map_err(|e| {
-            crate::error::AppError::new(
-                crate::error::AppErrorCode::Io,
-                "failed to open macOS accessibility settings",
-            )
-            .with_detail(e.to_string())
-        })
+        tauri_plugin_opener::open_url(crate::platform::macos::ACCESSIBILITY_URL, None::<&str>)
+            .map_err(|e| {
+                crate::error::AppError::new(
+                    crate::error::AppErrorCode::Io,
+                    "failed to open macOS accessibility settings",
+                )
+                .with_detail(e.to_string())
+            })
     }
     #[cfg(not(target_os = "macos"))]
     {

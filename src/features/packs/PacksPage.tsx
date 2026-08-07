@@ -17,18 +17,7 @@ import { useNavigationStore } from "@/store/navigation";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-
-function formatDate(ms: number): string {
-  try {
-    return new Date(ms).toLocaleDateString(undefined, {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-    });
-  } catch {
-    return "";
-  }
-}
+import { formatDate } from "@/lib/utils";
 
 interface PackCardProps {
   pack: CursorPack;

@@ -4,8 +4,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::Serialize;
 
 use crate::domain::now_ms;
 use crate::domain::pack::{CursorPack, PackId};
@@ -122,7 +122,10 @@ impl Store {
     pub fn remove_pack(&self, id: &PackId) -> CmdResult<Option<CursorPack>> {
         let removed = {
             let mut packs = self.packs.write().expect("packs lock poisoned");
-            let index = packs.iter().position(|p| &p.id == id).map(|i| packs.remove(i));
+            let index = packs
+                .iter()
+                .position(|p| &p.id == id)
+                .map(|i| packs.remove(i));
             index
         };
         self.flush_packs()?;
@@ -184,7 +187,10 @@ impl Store {
     // --- Settings ------------------------------------------------------
 
     pub fn settings(&self) -> AppSettings {
-        self.settings.read().expect("settings lock poisoned").clone()
+        self.settings
+            .read()
+            .expect("settings lock poisoned")
+            .clone()
     }
 
     pub fn set_settings(&self, settings: &AppSettings) -> CmdResult<()> {
@@ -196,7 +202,10 @@ impl Store {
 /// Serializes `value` to the file at `path` through a temp file + rename.
 pub(crate) fn write_json_atomic(path: &Path, value: &impl Serialize) -> CmdResult<()> {
     let parent = path.parent().ok_or_else(|| {
-        AppError::new(AppErrorCode::Database, "storage document has no parent directory")
+        AppError::new(
+            AppErrorCode::Database,
+            "storage document has no parent directory",
+        )
     })?;
     fs::create_dir_all(parent).map_err(AppError::from)?;
     let tmp = path.with_extension("tmp");

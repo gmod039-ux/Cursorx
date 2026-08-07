@@ -8,9 +8,7 @@
 
 use std::path::Path;
 
-use crate::domain::cursor::{
-    unsupported, CursorScheme, PlatformCapabilities,
-};
+use crate::domain::cursor::{unsupported, CursorScheme, PlatformCapabilities};
 use crate::error::CmdResult;
 use crate::platform::provider::CursorProvider;
 

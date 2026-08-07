@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 use serde::Serialize;
 
 /// Unified application error surfaced to the frontend as `BridgeError`.
@@ -31,8 +29,14 @@ impl AppError {
 }
 
 /// Machine-readable error codes used by the UI to branch behaviour.
+///
+/// This is part of the stable wire contract shared with the frontend. Some
+/// variants (`InvalidCursorFile`, `ApplyFailed`) are only ever constructed by
+/// the Windows provider, so the analyzer is told not to flag them when
+/// compiling on another platform.
 #[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
+#[allow(dead_code)]
 pub enum AppErrorCode {
     UnsupportedPlatform,
     InvalidCursorFile,
@@ -43,7 +47,6 @@ pub enum AppErrorCode {
     Database,
     NotFound,
     InvalidArgument,
-    Unknown,
 }
 
 impl std::fmt::Display for AppErrorCode {
@@ -62,19 +65,19 @@ impl From<std::io::Error> for AppError {
 
 impl From<serde_json::Error> for AppError {
     fn from(err: serde_json::Error) -> Self {
-        Self::new(AppErrorCode::Database, "failed to (de)serialize stored data").with_detail(err.to_string())
+        Self::new(
+            AppErrorCode::Database,
+            "failed to (de)serialize stored data",
+        )
+        .with_detail(err.to_string())
     }
 }
 
 impl From<zip::result::ZipError> for AppError {
     fn from(err: zip::result::ZipError) -> Self {
-        Self::new(AppErrorCode::ImportFailed, "failed to read the ZIP archive").with_detail(err.to_string())
+        Self::new(AppErrorCode::ImportFailed, "failed to read the ZIP archive")
+            .with_detail(err.to_string())
     }
-}
-
-/// Builds a `Database` error for a failed storage operation.
-pub fn database_err(message: impl Into<String>, detail: impl Into<String>) -> AppError {
-    AppError::new(AppErrorCode::Database, message).with_detail(detail)
 }
 
 /// Builds a `NotFound` error for a missing stored entity.

@@ -69,7 +69,12 @@ pub fn import_from_folder(store: &Store, folder: &Path) -> CmdResult<CursorPack>
         .file_name()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| "Cursor Pack".to_string());
-    commit_pack(store, PackSource::Folder(folder.to_path_buf()), entries, &name)
+    commit_pack(
+        store,
+        PackSource::Folder(folder.to_path_buf()),
+        entries,
+        &name,
+    )
 }
 
 /// Imports a cursor pack from a ZIP archive on disk.
@@ -92,7 +97,12 @@ pub fn import_from_zip(store: &Store, zip: &Path) -> CmdResult<CursorPack> {
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| "Cursor Pack".to_string());
-    commit_pack(store, PackSource::Archive(zip.to_path_buf()), entries, &name)
+    commit_pack(
+        store,
+        PackSource::Archive(zip.to_path_buf()),
+        entries,
+        &name,
+    )
 }
 
 /// Resolves a pack's relative scheme paths to absolute paths, dropping any
@@ -247,7 +257,10 @@ fn collect_folder_entries_rec(
         } else if ty.is_file() {
             let rel = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
             let bytes = fs::read(&path).map_err(AppError::from)?;
-            out.push(ImportEntry { rel_path: rel, bytes });
+            out.push(ImportEntry {
+                rel_path: rel,
+                bytes,
+            });
         }
     }
     Ok(())
@@ -264,12 +277,18 @@ fn collect_zip_entries(zip_path: &Path) -> CmdResult<Vec<ImportEntry>> {
             continue;
         }
         let Some(rel) = sanitize_zip_name(entry.name()) else {
-            eprintln!("[cursorx] import: skipping unsafe archive path '{}'", entry.name());
+            eprintln!(
+                "[cursorx] import: skipping unsafe archive path '{}'",
+                entry.name()
+            );
             continue;
         };
         let mut bytes = Vec::new();
         entry.read_to_end(&mut bytes).map_err(AppError::from)?;
-        out.push(ImportEntry { rel_path: rel, bytes });
+        out.push(ImportEntry {
+            rel_path: rel,
+            bytes,
+        });
     }
     Ok(out)
 }
@@ -297,7 +316,7 @@ fn sanitize_zip_name(name: &str) -> Option<PathBuf> {
 }
 
 /// Strips a single wrapping top-level directory, when every entry shares it.
-fn strip_single_top_dir(entries: &mut Vec<ImportEntry>) {
+fn strip_single_top_dir(entries: &mut [ImportEntry]) {
     let firsts: HashSet<String> = entries
         .iter()
         .filter_map(|e| {

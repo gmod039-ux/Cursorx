@@ -12,7 +12,7 @@ use crate::domain::cursor::{ApplyReport, CursorScheme};
 use crate::domain::now_ms;
 use crate::domain::pack::PackId;
 use crate::domain::preset::CursorPreset;
-use crate::error::{AppError, AppErrorCode, not_found_err, CmdResult};
+use crate::error::{not_found_err, AppError, AppErrorCode, CmdResult};
 use crate::platform;
 use crate::storage::Store;
 
@@ -69,10 +69,7 @@ pub async fn delete_preset(store: State<'_, Arc<Store>>, id: String) -> CmdResul
 
 /// Applies a preset to the system (backup-first).
 #[tauri::command]
-pub async fn apply_preset(
-    store: State<'_, Arc<Store>>,
-    id: String,
-) -> CmdResult<ApplyReport> {
+pub async fn apply_preset(store: State<'_, Arc<Store>>, id: String) -> CmdResult<ApplyReport> {
     let preset = store
         .get_preset(&id)
         .ok_or_else(|| not_found_err("preset not found"))?;
@@ -138,11 +135,7 @@ fn create_preset_with_scheme(
 }
 
 /// Returns the trimmed preset name, rejecting empties and duplicates.
-fn validate_preset_name(
-    store: &Store,
-    name: &str,
-    exclude_id: Option<&str>,
-) -> CmdResult<String> {
+fn validate_preset_name(store: &Store, name: &str, exclude_id: Option<&str>) -> CmdResult<String> {
     let name = name.trim().to_string();
     if name.is_empty() {
         return Err(AppError::new(

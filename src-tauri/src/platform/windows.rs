@@ -8,12 +8,12 @@
 
 use std::path::{Path, PathBuf};
 
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    LoadCursorFromFileW, SetSystemCursor, SystemParametersInfoW, SPIF_SENDCHANGE,
+    SPIF_UPDATEINIFILE, SPI_SETCURSORS,
+};
 use winreg::enums::{HKEY_CURRENT_USER, KEY_ALL_ACCESS, KEY_READ};
 use winreg::RegKey;
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    LoadCursorFromFileW, SetSystemCursor, SystemParametersInfoW, SPI_SETCURSORS, SPIF_SENDCHANGE,
-    SPIF_UPDATEINIFILE,
-};
 
 use crate::domain::cursor::{CursorScheme, CursorSchemeEntry, CursorSlotId, PlatformCapabilities};
 use crate::error::{AppError, AppErrorCode, CmdResult};
@@ -76,13 +76,14 @@ fn system_cursor_id(slot: &str) -> Option<u32> {
 
 fn open_cursors_subkey(flags: u32) -> std::result::Result<RegKey, AppError> {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-    hkcu.open_subkey_with_flags(CURSORS_KEY, flags).map_err(|e| {
-        AppError::new(
-            AppErrorCode::Io,
-            "failed to open the Windows cursors registry key",
-        )
-        .with_detail(e.to_string())
-    })
+    hkcu.open_subkey_with_flags(CURSORS_KEY, flags)
+        .map_err(|e| {
+            AppError::new(
+                AppErrorCode::Io,
+                "failed to open the Windows cursors registry key",
+            )
+            .with_detail(e.to_string())
+        })
 }
 
 /// Reads one registry slot, normalising empty/missing values to `None`

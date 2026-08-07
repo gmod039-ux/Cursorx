@@ -6,14 +6,11 @@ use tauri::State;
 
 use crate::domain::pack::{CursorPack, PackId, PackPreview, PreviewSlot};
 use crate::error::{not_found_err, CmdResult};
-use crate::storage::{Store, packs};
+use crate::storage::{packs, Store};
 
 /// Returns a preview-ready view of a pack with resolved absolute file paths.
 #[tauri::command]
-pub async fn get_pack_preview(
-    store: State<'_, Arc<Store>>,
-    id: String,
-) -> CmdResult<PackPreview> {
+pub async fn get_pack_preview(store: State<'_, Arc<Store>>, id: String) -> CmdResult<PackPreview> {
     let pack_id = PackId(id);
     let pack = store
         .get_pack(&pack_id)
@@ -21,7 +18,10 @@ pub async fn get_pack_preview(
 
     let mut slots = Vec::with_capacity(pack.scheme.entries.len());
     for entry in &pack.scheme.entries {
-        let resolved = entry.file.as_ref().map(|f| store.resolve_pack_file(&pack, f));
+        let resolved = entry
+            .file
+            .as_ref()
+            .map(|f| store.resolve_pack_file(&pack, f));
         let (file, name, size) = match &resolved {
             Some(p) if p.exists() => {
                 let name = p

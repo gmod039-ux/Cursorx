@@ -9,12 +9,7 @@ import { useNavigationStore } from "@/store/navigation";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
+import { formatBytes } from "@/lib/utils";
 
 function SlotCard({ slot, file, name, size }: { slot: string; file?: string; name: string; size: number }) {
   const [failed, setFailed] = useState(false);
