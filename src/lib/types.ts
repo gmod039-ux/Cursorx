@@ -1,0 +1,110 @@
+/**
+ * Shared type contracts between the Rust backend and the React frontend.
+ * These mirror the DTOs defined in `src-tauri/src/domain` and are kept
+ * in lockstep with the Rust serde types. Do not drift them independently.
+ */
+
+export type TargetPlatform = "windows" | "macos" | "linux" | "unknown";
+
+export interface PlatformCapabilities {
+  supportsSystemCursor: boolean;
+  supportsRestoreDefaults: boolean;
+  supportsPreview: boolean;
+  supportsImport: boolean;
+  supportsPresets: boolean;
+}
+
+export interface PlatformInfo {
+  platform: TargetPlatform;
+  /** e.g. "Windows 11 Pro" or "macOS 15.0" */
+  osLabel: string;
+  /** true when the current platform can apply system cursors globally */
+  supportsSystemCursor: boolean;
+  capabilities: PlatformCapabilities;
+  /** true when running inside the Tauri webview (vs plain browser) */
+  isTauri?: boolean;
+  /** human-readable limitation description for unsupported platforms */
+  limitation?: string;
+}
+
+/** One slot entry in an OS cursor scheme (frontend mirror of CursorSchemeEntry). */
+export interface CursorSchemeEntry {
+  slot: string;
+  file?: string;
+}
+
+/** A full cursor scheme mapping every slot to a file (or system default). */
+export interface CursorScheme {
+  entries: CursorSchemeEntry[];
+}
+
+/** Unified error shape surfaced from the Rust backend. */
+export interface BridgeError {
+  code: string;
+  message: string;
+  /** optional underlying OS error string, for logging/UI detail */
+  detail?: string;
+}
+
+export type BridgeResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: BridgeError };
+
+/* ------------------------------------------------------------------ */
+/* Storage layer models (mirror `src-tauri/src/domain`)               */
+/* ------------------------------------------------------------------ */
+
+/** Provenance of an installed cursor pack. */
+export interface PackSource {
+  kind: "folder" | "archive";
+  /** original folder or archive path the pack was imported from */
+  path: string;
+}
+
+/**
+ * A single installed cursor pack. `scheme` file paths are relative to the
+ * pack's install directory under the app data folder.
+ */
+export interface CursorPack {
+  id: string;
+  name: string;
+  version: string;
+  author?: string;
+  description?: string;
+  installedAt: number;
+  updatedAt: number;
+  source: PackSource;
+  scheme: CursorScheme;
+}
+
+/** A user-named snapshot of a complete cursor scheme. */
+export interface CursorPreset {
+  id: string;
+  name: string;
+  createdAt: number;
+  updatedAt: number;
+  scheme: CursorScheme;
+}
+
+/** Persisted application settings. */
+export interface AppSettings {
+  schemaVersion: number;
+  theme: "dark" | "light" | "system";
+  autoStart: boolean;
+  backupEnabled: boolean;
+  backupsKeep: number;
+  trayEnabled: boolean;
+  startMinimized: boolean;
+  lastActivePackId?: string;
+}
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  schemaVersion: 1,
+  theme: "dark",
+  autoStart: false,
+  backupEnabled: true,
+  backupsKeep: 10,
+  trayEnabled: false,
+  startMinimized: false,
+  lastActivePackId: undefined,
+};

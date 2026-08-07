@@ -1,0 +1,77 @@
+#![allow(dead_code)]
+
+use serde::Serialize;
+
+/// Unified application error surfaced to the frontend as `BridgeError`.
+///
+/// Every backend command returns `Result<T, AppError>`. The serialized
+/// shape is mirrored by `BridgeError` in `src/lib/types.ts`.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppError {
+    pub code: AppErrorCode,
+    pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+impl AppError {
+    pub fn new(code: AppErrorCode, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+            detail: None,
+        }
+    }
+
+    pub fn with_detail(mut self, detail: impl Into<String>) -> Self {
+        self.detail = Some(detail.into());
+        self
+    }
+}
+
+/// Machine-readable error codes used by the UI to branch behaviour.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppErrorCode {
+    UnsupportedPlatform,
+    InvalidCursorFile,
+    Io,
+    ImportFailed,
+    ApplyFailed,
+    BackupFailed,
+    Database,
+    NotFound,
+    InvalidArgument,
+    Unknown,
+}
+
+impl std::fmt::Display for AppErrorCode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:?}", self)
+    }
+}
+
+pub type CmdResult<T> = Result<T, AppError>;
+
+impl From<std::io::Error> for AppError {
+    fn from(err: std::io::Error) -> Self {
+        Self::new(AppErrorCode::Io, err.to_string()).with_detail(err.kind().to_string())
+    }
+}
+
+impl From<serde_json::Error> for AppError {
+    fn from(err: serde_json::Error) -> Self {
+        Self::new(AppErrorCode::Database, "failed to (de)serialize stored data").with_detail(err.to_string())
+    }
+}
+
+/// Builds a `Database` error for a failed storage operation.
+pub fn database_err(message: impl Into<String>, detail: impl Into<String>) -> AppError {
+    AppError::new(AppErrorCode::Database, message).with_detail(detail)
+}
+
+/// Builds a `NotFound` error for a missing stored entity.
+pub fn not_found_err(message: impl Into<String>) -> AppError {
+    AppError::new(AppErrorCode::NotFound, message)
+}

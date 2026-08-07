@@ -1,0 +1,102 @@
+import { invoke } from "@tauri-apps/api/core";
+import type {
+  AppSettings,
+  BridgeError,
+  BridgeResult,
+  CursorPack,
+  CursorPreset,
+  PlatformInfo,
+} from "./types";
+
+/**
+ * CursorX typed bridge.
+ *
+ * Every Rust command in `src-tauri/src/commands` is invoked exclusively
+ * through this module. Commands return `Result<T, AppError>` on the Rust
+ * side; we normalize failures into a `BridgeError` so the UI can react
+ * to a single, typed error contract.
+ */
+
+const isTauriRuntime =
+  typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+function normalizeError(error: unknown): BridgeError {
+  if (
+    error !== null &&
+    typeof error === "object" &&
+    "code" in error &&
+    "message" in error
+  ) {
+    const e = error as Record<string, unknown>;
+    return {
+      code: String(e.code),
+      message: String(e.message),
+      detail: e.detail !== undefined ? String(e.detail) : undefined,
+    };
+  }
+  return {
+    code: "unknown",
+    message: error instanceof Error ? error.message : String(error),
+  };
+}
+
+/**
+ * Invoke a Rust command and normalize the result.
+ * Returns `{ ok: true, data }` or `{ ok: false, error }` — never throws.
+ */
+export async function invokeCommand<T>(command: string, args?: Record<string, unknown>): Promise<BridgeResult<T>> {
+  if (!isTauriRuntime) {
+    return {
+      ok: false,
+      error: {
+        code: "not_tauri",
+        message: "CursorX must be launched as a desktop application.",
+      },
+    };
+  }
+  try {
+    const data = await invoke<T>(command, args);
+    return { ok: true, data };
+  } catch (error) {
+    return { ok: false, error: normalizeError(error) };
+  }
+}
+
+/** Convenience wrapper that throws if the backend call failed. */
+export async function mustGet<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  const result = await invokeCommand<T>(command, args);
+  if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`);
+  return result.data;
+}
+
+export function getPlatformInfo(): Promise<BridgeResult<PlatformInfo>> {
+  return invokeCommand<PlatformInfo>("get_platform_info");
+}
+
+/* --- Storage ------------------------------------------------------- */
+
+export function listPacks(): Promise<BridgeResult<CursorPack[]>> {
+  return invokeCommand<CursorPack[]>("list_packs");
+}
+
+export function getPack(id: string): Promise<BridgeResult<CursorPack>> {
+  return invokeCommand<CursorPack>("get_pack", { id });
+}
+
+export function listPresets(): Promise<BridgeResult<CursorPreset[]>> {
+  return invokeCommand<CursorPreset[]>("list_presets");
+}
+
+export function getPreset(id: string): Promise<BridgeResult<CursorPreset>> {
+  return invokeCommand<CursorPreset>("get_preset", { id });
+}
+
+export function getAppSettings(): Promise<BridgeResult<AppSettings>> {
+  return invokeCommand<AppSettings>("get_app_settings");
+}
+
+export function updateAppSettings(
+  settings: AppSettings,
+): Promise<BridgeResult<AppSettings>> {
+  return invokeCommand<AppSettings>("update_app_settings", { settings });
+}
