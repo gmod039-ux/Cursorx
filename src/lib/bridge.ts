@@ -196,8 +196,12 @@ export function setAutoStart(enabled: boolean): Promise<BridgeResult<AppSettings
   return invokeCommand<AppSettings>("set_auto_start", { enabled });
 }
 
-export function setTrayEnabled(enabled: boolean): Promise<BridgeResult<AppSettings>> {
-  return invokeCommand<AppSettings>("set_tray_enabled", { enabled });
+export function setCloseToTray(enabled: boolean): Promise<BridgeResult<AppSettings>> {
+  return invokeCommand<AppSettings>("set_close_to_tray", { enabled });
+}
+
+export function setStartMinimized(enabled: boolean): Promise<BridgeResult<AppSettings>> {
+  return invokeCommand<AppSettings>("set_start_minimized", { enabled });
 }
 
 export function openAccessibilitySettings(): Promise<BridgeResult<null>> {

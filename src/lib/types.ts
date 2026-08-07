@@ -172,7 +172,9 @@ export interface AppSettings {
   autoStart: boolean;
   backupEnabled: boolean;
   backupsKeep: number;
-  trayEnabled: boolean;
+  /** keep running in the background (tray) when the window closes */
+  closeToTray: boolean;
+  /** start silently in the system tray */
   startMinimized: boolean;
   animationsEnabled: boolean;
   transparencyEnabled: boolean;
@@ -182,7 +184,7 @@ export interface AppSettings {
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  schemaVersion: 2,
+  schemaVersion: 3,
   themeId: "midnight",
   themeMode: "dark",
   accent: "indigo",
@@ -190,7 +192,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoStart: false,
   backupEnabled: true,
   backupsKeep: 10,
-  trayEnabled: false,
+  closeToTray: true,
   startMinimized: false,
   animationsEnabled: true,
   transparencyEnabled: true,

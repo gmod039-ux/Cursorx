@@ -19,12 +19,18 @@ use crate::storage::{backups, Store};
 /// active pack id is recorded in settings.
 #[tauri::command]
 pub async fn apply_pack(store: State<'_, Arc<Store>>, id: String) -> CmdResult<ApplyReport> {
-    let pack_id = PackId(id);
+    apply_pack_by_id(&store, &id)
+}
+
+/// Applies an installed pack by id. Shared by the IPC command and the tray
+/// menu ("Apply last used cursor pack").
+pub(crate) fn apply_pack_by_id(store: &Store, id: &str) -> CmdResult<ApplyReport> {
+    let pack_id = PackId(id.to_string());
     let pack = store
         .get_pack(&pack_id)
         .ok_or_else(|| not_found_err("cursor pack not found"))?;
-    let resolved = crate::storage::packs::resolve_scheme(&store, &pack);
-    let report = apply_with_backup(&store, resolved, "apply pack", Some(pack_id.0.clone()))?;
+    let resolved = crate::storage::packs::resolve_scheme(store, &pack);
+    let report = apply_with_backup(store, resolved, "apply pack", Some(pack_id.0.clone()))?;
 
     // Record usage so the UI can surface "recently used" packs.
     let mut pack = pack;
@@ -36,12 +42,17 @@ pub async fn apply_pack(store: State<'_, Arc<Store>>, id: String) -> CmdResult<A
 /// Restores the platform's built-in default cursors.
 #[tauri::command]
 pub async fn restore_defaults(store: State<'_, Arc<Store>>) -> CmdResult<ApplyReport> {
+    restore_defaults_internal(&store)
+}
+
+/// Shared by the IPC command and the tray menu ("Restore default cursors").
+pub(crate) fn restore_defaults_internal(store: &Store) -> CmdResult<ApplyReport> {
     let provider = platform::current_provider();
     let settings = store.settings();
     let mut backup_id = None;
     if settings.backup_enabled {
         if let Ok(current) = provider.read_current_scheme() {
-            let record = backups::create_backup(&store, &current, "restore defaults")?;
+            let record = backups::create_backup(store, &current, "restore defaults")?;
             backup_id = Some(record.id);
         }
     }
@@ -51,7 +62,7 @@ pub async fn restore_defaults(store: State<'_, Arc<Store>>) -> CmdResult<ApplyRe
     settings.last_active_pack_id = None;
     store.set_settings(&settings)?;
     if settings.backup_enabled {
-        backups::prune(&store, settings.backups_keep)?;
+        backups::prune(store, settings.backups_keep)?;
     }
     Ok(ApplyReport {
         backup_id,

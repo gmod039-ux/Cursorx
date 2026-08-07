@@ -13,6 +13,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let info = platform::PlatformInfo::current();
             eprintln!(
@@ -34,27 +35,37 @@ pub fn run() {
             );
             app.manage(store.clone());
 
-            // System tray + close-to-tray, driven by the stored preference.
+            // The tray is the anchor of the background-mode lifecycle and is
+            // always present while CursorX runs.
+            tray::ensure_tray(app.handle());
+
             let settings = store.settings();
-            if settings.tray_enabled {
-                tray::ensure_tray(app.handle(), true);
-            }
             if let Some(window) = app.get_webview_window("main") {
+                // Close-to-tray: hide the window and keep running, or fully
+                // quit when the preference is disabled. The setting is read
+                // live on every close so toggling it applies immediately.
                 let close_window = window.clone();
                 window.on_window_event(move |event| {
                     if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                        if close_window
-                            .app_handle()
-                            .tray_by_id(tray::TRAY_ID)
-                            .is_some()
-                        {
+                        let app_handle = close_window.app_handle();
+                        let store = app_handle.state::<std::sync::Arc<storage::Store>>();
+                        if store.settings().close_to_tray {
                             api.prevent_close();
                             let _ = close_window.hide();
+                            tray::notify_background(app_handle);
                         }
                     }
                 });
-                if settings.start_minimized && settings.tray_enabled {
+
+                // Launch minimized: the window is created hidden (see
+                // tauri.conf.json) and shown here unless the app should start
+                // silently in the tray (preference or `--hidden` autostart
+                // flag).
+                let hidden_flag = std::env::args().any(|a| a == autostart::HIDDEN_ARG);
+                if settings.start_minimized || hidden_flag {
                     let _ = window.hide();
+                } else {
+                    let _ = window.show();
                 }
             }
 
@@ -93,7 +104,8 @@ pub fn run() {
             commands::presets::export_preset_to_file,
             commands::presets::import_preset_from_file,
             commands::settings::set_auto_start,
-            commands::settings::set_tray_enabled,
+            commands::settings::set_close_to_tray,
+            commands::settings::set_start_minimized,
             commands::settings::open_accessibility_settings,
             commands::settings::open_data_folder,
         ])

@@ -2,34 +2,53 @@
 
 use std::sync::Arc;
 
-use tauri::{AppHandle, State};
+use tauri::State;
 
 use crate::domain::settings::AppSettings;
 use crate::error::CmdResult;
 use crate::storage::Store;
-use crate::{autostart, tray};
+use crate::autostart;
 
-/// Toggles launch-at-sign-in and persists the preference.
+/// Toggles launch-at-sign-in and persists the preference. The registration
+/// reflects the current "launch minimized" preference so the app can start
+/// hidden in the tray at sign-in.
 #[tauri::command]
 pub async fn set_auto_start(store: State<'_, Arc<Store>>, enabled: bool) -> CmdResult<AppSettings> {
-    autostart::set_autostart(enabled)?;
-    let mut settings = store.settings();
+    let settings = store.settings();
+    autostart::set_autostart(enabled, settings.start_minimized)?;
+    let mut settings = settings;
     settings.auto_start = enabled;
     store.set_settings(&settings)?;
     Ok(settings)
 }
 
-/// Toggles the system tray (and close-to-tray behavior) and persists it.
+/// Persists the "close to tray" preference. Closing the main window hides the
+/// app in the tray when enabled, or quits it entirely when disabled.
 #[tauri::command]
-pub async fn set_tray_enabled(
+pub async fn set_close_to_tray(
     store: State<'_, Arc<Store>>,
-    app: AppHandle,
     enabled: bool,
 ) -> CmdResult<AppSettings> {
-    tray::ensure_tray(&app, enabled);
     let mut settings = store.settings();
-    settings.tray_enabled = enabled;
+    settings.close_to_tray = enabled;
     store.set_settings(&settings)?;
+    Ok(settings)
+}
+
+/// Persists the "launch minimized" preference and, when auto-start is active,
+/// refreshes the OS registration so CursorX starts hidden in the tray at
+/// sign-in.
+#[tauri::command]
+pub async fn set_start_minimized(
+    store: State<'_, Arc<Store>>,
+    enabled: bool,
+) -> CmdResult<AppSettings> {
+    let mut settings = store.settings();
+    settings.start_minimized = enabled;
+    store.set_settings(&settings)?;
+    if settings.auto_start {
+        autostart::set_autostart(true, enabled)?;
+    }
     Ok(settings)
 }
 

@@ -19,7 +19,8 @@ import {
   restoreBackup as restoreBackupBridge,
   restoreDefaults as restoreDefaultsBridge,
   setAutoStart as setAutoStartBridge,
-  setTrayEnabled as setTrayEnabledBridge,
+  setCloseToTray as setCloseToTrayBridge,
+  setStartMinimized as setStartMinimizedBridge,
   togglePackFavorite as togglePackFavoriteBridge,
   togglePresetFavorite as togglePresetFavoriteBridge,
   updateAppSettings,
@@ -92,9 +93,10 @@ interface AppState {
   restoreBackup: (id: string) => Promise<BridgeResult<ApplyReport>>;
   deleteBackup: (id: string) => Promise<BridgeResult<null>>;
 
-  /** side-effectful settings (autostart/tray) */
+  /** side-effectful settings (autostart/tray/launch) */
   setAutoStart: (enabled: boolean) => Promise<BridgeResult<AppSettings>>;
-  setTrayEnabled: (enabled: boolean) => Promise<BridgeResult<AppSettings>>;
+  setCloseToTray: (enabled: boolean) => Promise<BridgeResult<AppSettings>>;
+  setStartMinimized: (enabled: boolean) => Promise<BridgeResult<AppSettings>>;
 
   /** hydrate all backend state at startup */
   bootstrap: () => Promise<void>;
@@ -255,8 +257,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (result.ok) set({ settings: result.data });
     return result;
   },
-  setTrayEnabled: async (enabled) => {
-    const result = await setTrayEnabledBridge(enabled);
+  setCloseToTray: async (enabled) => {
+    const result = await setCloseToTrayBridge(enabled);
+    if (result.ok) set({ settings: result.data });
+    return result;
+  },
+  setStartMinimized: async (enabled) => {
+    const result = await setStartMinimizedBridge(enabled);
     if (result.ok) set({ settings: result.data });
     return result;
   },

@@ -74,7 +74,8 @@ export function SettingsPage() {
   const platform = useAppStore((s) => s.platform);
   const updateSettings = useAppStore((s) => s.updateSettings);
   const setAutoStart = useAppStore((s) => s.setAutoStart);
-  const setTrayEnabled = useAppStore((s) => s.setTrayEnabled);
+  const setCloseToTray = useAppStore((s) => s.setCloseToTray);
+  const setStartMinimized = useAppStore((s) => s.setStartMinimized);
   const restoreDefaults = useAppStore((s) => s.restoreDefaults);
   const toast = useToastStore((s) => s.toast);
   const [busy, setBusy] = useState(false);
@@ -342,35 +343,42 @@ export function SettingsPage() {
           />
         </Row>
         <Row
-          title="System tray"
-          description="Keep CursorX in the tray. Closing the window then hides it instead of quitting."
+          title="Close to tray"
+          description="Keep CursorX running in the background when the window is closed. Disable to fully quit when closing."
         >
           <Switch
-            checked={settings.trayEnabled}
+            checked={settings.closeToTray}
             disabled={busy}
             onCheckedChange={(v) => {
               setBusy(true);
-              void setTrayEnabled(v).then((res) => {
+              void setCloseToTray(v).then((res) => {
                 setBusy(false);
-                if (res.ok) toast("success", v ? "Tray enabled." : "Tray disabled.");
-                else toast("error", "Could not update tray", res.error.message);
+                if (res.ok)
+                  toast("success", v ? "Close to tray enabled." : "CursorX will quit when closed.");
+                else toast("error", "Could not update setting", res.error.message);
               });
             }}
           />
         </Row>
         <Row
-          title="Start minimized"
-          description="Open hidden in the tray. Requires the system tray to be enabled."
+          title="Launch minimized"
+          description="Start CursorX silently in the system tray instead of opening a window."
         >
           <Switch
             checked={settings.startMinimized}
-            disabled={busy || !settings.trayEnabled}
-            onCheckedChange={(v) =>
-              void patch(
-                { startMinimized: v },
-                v ? "Start minimized enabled." : "Start minimized disabled.",
-              )
-            }
+            disabled={busy}
+            onCheckedChange={(v) => {
+              setBusy(true);
+              void setStartMinimized(v).then((res) => {
+                setBusy(false);
+                if (res.ok)
+                  toast(
+                    "success",
+                    v ? "Launch minimized enabled." : "Launch minimized disabled.",
+                  );
+                else toast("error", "Could not update setting", res.error.message);
+              });
+            }}
           />
         </Row>
         <Row
