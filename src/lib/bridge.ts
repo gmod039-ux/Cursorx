@@ -100,3 +100,17 @@ export function updateAppSettings(
 ): Promise<BridgeResult<AppSettings>> {
   return invokeCommand<AppSettings>("update_app_settings", { settings });
 }
+
+/* --- Packs --------------------------------------------------------- */
+
+export function installPackFromFolder(path: string): Promise<BridgeResult<CursorPack>> {
+  return invokeCommand<CursorPack>("install_pack_from_folder", { path });
+}
+
+export function installPackFromZip(path: string): Promise<BridgeResult<CursorPack>> {
+  return invokeCommand<CursorPack>("install_pack_from_zip", { path });
+}
+
+export function deletePack(id: string): Promise<BridgeResult<null>> {
+  return invokeCommand<null>("delete_pack", { id });
+}

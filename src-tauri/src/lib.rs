@@ -9,6 +9,7 @@ use tauri::Manager;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let info = platform::PlatformInfo::current();
             eprintln!(
@@ -41,6 +42,9 @@ pub fn run() {
             commands::storage::get_preset,
             commands::storage::get_app_settings,
             commands::storage::update_app_settings,
+            commands::packs::install_pack_from_folder,
+            commands::packs::install_pack_from_zip,
+            commands::packs::delete_pack,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

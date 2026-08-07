@@ -15,6 +15,7 @@
 //! Every document is written atomically (temp file + rename) so a crash can
 //! never leave a half-written file behind.
 
+pub mod packs;
 pub mod store;
 
 pub use store::Store;

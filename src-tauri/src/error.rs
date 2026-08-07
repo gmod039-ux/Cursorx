@@ -66,6 +66,12 @@ impl From<serde_json::Error> for AppError {
     }
 }
 
+impl From<zip::result::ZipError> for AppError {
+    fn from(err: zip::result::ZipError) -> Self {
+        Self::new(AppErrorCode::ImportFailed, "failed to read the ZIP archive").with_detail(err.to_string())
+    }
+}
+
 /// Builds a `Database` error for a failed storage operation.
 pub fn database_err(message: impl Into<String>, detail: impl Into<String>) -> AppError {
     AppError::new(AppErrorCode::Database, message).with_detail(detail)

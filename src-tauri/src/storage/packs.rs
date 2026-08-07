@@ -1,0 +1,489 @@
+//! Pack ingestion and installation.
+//!
+//! Imports a cursor pack from an unpacked folder or a ZIP archive, validates
+//! its contents, maps cursor files to system slots (using a `*.theme` /
+//! `install.inf` manifest when present, otherwise filename heuristics), and
+//! persists the pack through the [`Store`].
+
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::io::Read;
+use std::path::{Component, Path, PathBuf};
+
+use uuid::Uuid;
+use zip::ZipArchive;
+
+use crate::domain::cursor::{CursorScheme, CursorSchemeEntry, CursorSlotId};
+use crate::domain::now_ms;
+use crate::domain::pack::{CursorPack, PackId, PackSource};
+use crate::error::{AppError, AppErrorCode, CmdResult};
+use crate::storage::Store;
+
+/// Recognised cursor file extensions (Windows cursor formats).
+const CURSOR_EXTS: &[&str] = &["cur", "ani", "ico"];
+
+/// Extensions that may contain a `[Control Panel\Cursors]` scheme manifest.
+const MANIFEST_EXTS: &[&str] = &["theme", "inf", "ini", "cfg", "txt"];
+
+/// Canonical system cursor slots, mirroring `platform::windows::SLOTS`.
+const SLOTS: &[&str] = &[
+    "AppStarting",
+    "Arrow",
+    "Crosshair",
+    "Hand",
+    "Help",
+    "IBeam",
+    "No",
+    "SizeAll",
+    "SizeNESW",
+    "SizeNS",
+    "SizeNWSE",
+    "SizeWE",
+    "UpArrow",
+    "Wait",
+];
+
+/// A single candidate file discovered during an import.
+struct ImportEntry {
+    /// Path relative to the pack root (sanitized for archives).
+    rel_path: PathBuf,
+    bytes: Vec<u8>,
+}
+
+/// Imports a cursor pack from an unpacked folder on disk.
+pub fn import_from_folder(store: &Store, folder: &Path) -> CmdResult<CursorPack> {
+    if !folder.is_dir() {
+        return Err(AppError::new(
+            AppErrorCode::InvalidArgument,
+            "selected path is not a folder",
+        ));
+    }
+    let entries = collect_folder_entries(folder)?;
+    if entries.is_empty() {
+        return Err(AppError::new(
+            AppErrorCode::ImportFailed,
+            "folder contains no files",
+        ));
+    }
+    let name = folder
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "Cursor Pack".to_string());
+    commit_pack(store, PackSource::Folder(folder.to_path_buf()), entries, &name)
+}
+
+/// Imports a cursor pack from a ZIP archive on disk.
+pub fn import_from_zip(store: &Store, zip: &Path) -> CmdResult<CursorPack> {
+    if !zip.is_file() {
+        return Err(AppError::new(
+            AppErrorCode::InvalidArgument,
+            "selected path is not a file",
+        ));
+    }
+    let mut entries = collect_zip_entries(zip)?;
+    if entries.is_empty() {
+        return Err(AppError::new(
+            AppErrorCode::ImportFailed,
+            "ZIP archive contains no files",
+        ));
+    }
+    strip_single_top_dir(&mut entries);
+    let name = zip
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "Cursor Pack".to_string());
+    commit_pack(store, PackSource::Archive(zip.to_path_buf()), entries, &name)
+}
+
+// ---------------------------------------------------------------------
+// Ingestion internals
+// ---------------------------------------------------------------------
+
+/// Validates, copies, indexes, and persists an imported pack.
+fn commit_pack(
+    store: &Store,
+    source: PackSource,
+    entries: Vec<ImportEntry>,
+    default_name: &str,
+) -> CmdResult<CursorPack> {
+    let cursor_entries: Vec<&ImportEntry> = entries
+        .iter()
+        .filter(|e| has_cursor_extension(&e.rel_path))
+        .collect();
+
+    if cursor_entries.is_empty() {
+        return Err(AppError::new(
+            AppErrorCode::ImportFailed,
+            "no cursor files (.cur, .ani or .ico) found in the selected source",
+        ));
+    }
+
+    // Slot → original relative path, from the manifest first, then heuristics.
+    let mut scheme_by_slot: HashMap<String, PathBuf> = HashMap::new();
+    for (slot, fname) in parse_manifest_entries(&entries) {
+        if let Some(canon) = canonical_slot(&slot) {
+            if let Some(e) = entries.iter().find(|e| file_name_eq(&e.rel_path, &fname)) {
+                scheme_by_slot
+                    .entry(canon.to_string())
+                    .or_insert_with(|| e.rel_path.clone());
+            }
+        }
+    }
+    for e in &cursor_entries {
+        let stem = e
+            .rel_path
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if let Some(slot) = match_slot(&stem) {
+            scheme_by_slot
+                .entry(slot.to_string())
+                .or_insert_with(|| e.rel_path.clone());
+        }
+    }
+
+    let id = PackId(Uuid::new_v4().to_string());
+    let pack_dir = store.pack_dir(&id);
+    let cursors_dir = pack_dir.join("cursors");
+
+    // Copy files first so a failure can clean the partial directory up.
+    let result = (|| -> CmdResult<()> {
+        fs::create_dir_all(&cursors_dir).map_err(AppError::from)?;
+        let mut used: HashSet<String> = HashSet::new();
+        let mut stored: HashMap<String, String> = HashMap::new();
+        for e in &cursor_entries {
+            let base = e
+                .rel_path
+                .file_name()
+                .map(|s| sanitize_filename(&s.to_string_lossy()))
+                .unwrap_or_else(|| "cursor.cur".to_string());
+            let name = unique_name(&mut used, &base);
+            fs::write(cursors_dir.join(&name), &e.bytes).map_err(AppError::from)?;
+            stored.insert(e.rel_path.to_string_lossy().into_owned(), name);
+        }
+
+        let now = now_ms();
+        let mut scheme_entries = Vec::new();
+        for slot in SLOTS {
+            if let Some(rel) = scheme_by_slot.get(*slot) {
+                let key = rel.to_string_lossy().into_owned();
+                if let Some(stored_name) = stored.get(&key) {
+                    scheme_entries.push(CursorSchemeEntry {
+                        slot: CursorSlotId(slot.to_string()),
+                        file: Some(PathBuf::from("cursors").join(stored_name)),
+                    });
+                }
+            }
+        }
+
+        let pack = CursorPack {
+            id: id.clone(),
+            name: clean_pack_name(default_name),
+            version: "1.0.0".to_string(),
+            author: None,
+            description: None,
+            installed_at: now,
+            updated_at: now,
+            source,
+            scheme: CursorScheme {
+                entries: scheme_entries,
+            },
+        };
+        store.upsert_pack(&pack)?;
+        Ok(())
+    })();
+
+    if let Err(err) = result {
+        let _ = fs::remove_dir_all(&pack_dir);
+        Err(err)
+    } else {
+        store
+            .get_pack(&id)
+            .ok_or_else(|| AppError::new(AppErrorCode::Database, "pack was not persisted"))
+    }
+}
+
+/// Recursively collects all files under `root`, as relative-path entries.
+fn collect_folder_entries(root: &Path) -> CmdResult<Vec<ImportEntry>> {
+    let mut out = Vec::new();
+    collect_folder_entries_rec(root, root, &mut out)?;
+    Ok(out)
+}
+
+fn collect_folder_entries_rec(
+    root: &Path,
+    dir: &Path,
+    out: &mut Vec<ImportEntry>,
+) -> CmdResult<()> {
+    for entry in fs::read_dir(dir).map_err(AppError::from)? {
+        let entry = entry.map_err(AppError::from)?;
+        let path = entry.path();
+        let file_name = entry.file_name().to_string_lossy().into_owned();
+        if file_name.starts_with('.') || file_name.ends_with('~') {
+            continue;
+        }
+        let ty = entry.file_type().map_err(AppError::from)?;
+        if ty.is_dir() {
+            collect_folder_entries_rec(root, &path, out)?;
+        } else if ty.is_file() {
+            let rel = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
+            let bytes = fs::read(&path).map_err(AppError::from)?;
+            out.push(ImportEntry { rel_path: rel, bytes });
+        }
+    }
+    Ok(())
+}
+
+/// Reads every file inside a ZIP archive, guarding against path traversal.
+fn collect_zip_entries(zip_path: &Path) -> CmdResult<Vec<ImportEntry>> {
+    let file = fs::File::open(zip_path).map_err(AppError::from)?;
+    let mut archive = ZipArchive::new(file).map_err(AppError::from)?;
+    let mut out = Vec::new();
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i).map_err(AppError::from)?;
+        if entry.is_dir() {
+            continue;
+        }
+        let Some(rel) = sanitize_zip_name(entry.name()) else {
+            eprintln!("[cursorx] import: skipping unsafe archive path '{}'", entry.name());
+            continue;
+        };
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).map_err(AppError::from)?;
+        out.push(ImportEntry { rel_path: rel, bytes });
+    }
+    Ok(out)
+}
+
+/// Converts a raw archive path to a safe relative path, rejecting traversal.
+fn sanitize_zip_name(name: &str) -> Option<PathBuf> {
+    let cleaned = name.replace('\\', "/");
+    let cleaned = cleaned.trim_start_matches('/');
+    if cleaned.is_empty() {
+        return None;
+    }
+    let mut out = PathBuf::new();
+    for comp in Path::new(cleaned).components() {
+        match comp {
+            Component::Normal(part) => out.push(part),
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => return None,
+        }
+    }
+    if out.as_os_str().is_empty() {
+        None
+    } else {
+        Some(out)
+    }
+}
+
+/// Strips a single wrapping top-level directory, when every entry shares it.
+fn strip_single_top_dir(entries: &mut Vec<ImportEntry>) {
+    let firsts: HashSet<String> = entries
+        .iter()
+        .filter_map(|e| {
+            e.rel_path
+                .components()
+                .next()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        })
+        .collect();
+    if firsts.len() == 1 && entries.iter().all(|e| e.rel_path.components().count() > 1) {
+        for e in entries.iter_mut() {
+            let mut it = e.rel_path.components();
+            it.next();
+            e.rel_path = it.as_path().to_path_buf();
+        }
+    }
+}
+
+/// Looks for a `[Control Panel\Cursors]` section in any manifest-like file
+/// and returns slot → cursor file name pairs.
+fn parse_manifest_entries(entries: &[ImportEntry]) -> HashMap<String, String> {
+    let mut out: HashMap<String, String> = HashMap::new();
+    for e in entries {
+        let ext = e
+            .rel_path
+            .extension()
+            .and_then(|x| x.to_str())
+            .map(|x| x.to_ascii_lowercase())
+            .unwrap_or_default();
+        if !MANIFEST_EXTS.contains(&ext.as_str()) {
+            continue;
+        }
+        let Ok(text) = std::str::from_utf8(&e.bytes) else {
+            continue;
+        };
+        let Some(map) = parse_ini_section(text, "[Control Panel\\Cursors]") else {
+            continue;
+        };
+        for (key, value) in map {
+            let fname = Path::new(value.trim())
+                .file_name()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if !fname.is_empty() {
+                out.entry(key).or_insert(fname);
+            }
+        }
+    }
+    out
+}
+
+/// Parses the `key = value` lines of one INI section.
+fn parse_ini_section(text: &str, section: &str) -> Option<HashMap<String, String>> {
+    let mut in_section = false;
+    let mut map = HashMap::new();
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.starts_with('[') {
+            in_section = line.eq_ignore_ascii_case(section);
+            continue;
+        }
+        if !in_section {
+            continue;
+        }
+        let content = line.split(';').next().unwrap_or("").trim();
+        if content.is_empty() {
+            continue;
+        }
+        if let Some((k, v)) = content.split_once('=') {
+            map.insert(k.trim().to_string(), v.trim().to_string());
+        }
+    }
+    if map.is_empty() {
+        None
+    } else {
+        Some(map)
+    }
+}
+
+/// Whether `path` names a supported cursor file.
+fn has_cursor_extension(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| CURSOR_EXTS.contains(&e.to_ascii_lowercase().as_str()))
+        .unwrap_or(false)
+}
+
+fn file_name_eq(path: &Path, name: &str) -> bool {
+    path.file_name()
+        .map(|s| s.to_string_lossy() == name)
+        .unwrap_or(false)
+}
+
+/// Resolves a case-insensitive slot name to its canonical form.
+fn canonical_slot(key: &str) -> Option<&'static str> {
+    SLOTS.iter().find(|s| s.eq_ignore_ascii_case(key)).copied()
+}
+
+/// Maps a file stem to the most likely canonical slot it represents.
+fn match_slot(stem: &str) -> Option<&'static str> {
+    let lower = stem.to_ascii_lowercase();
+    if let Some(canon) = canonical_slot(&lower) {
+        return Some(canon);
+    }
+    let tokens: Vec<&str> = lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .collect();
+    for token in &tokens {
+        if let Some(slot) = keyword_to_slot(token) {
+            return Some(slot);
+        }
+    }
+    None
+}
+
+/// Filename token → canonical slot heuristics.
+fn keyword_to_slot(kw: &str) -> Option<&'static str> {
+    match kw {
+        "normal" | "select" | "default" | "pointer" | "cursor" => Some("Arrow"),
+        "text" | "ibeam" | "caret" => Some("IBeam"),
+        "busy" | "hourglass" | "waiting" => Some("Wait"),
+        "appstarting" | "working" | "progress" => Some("AppStarting"),
+        "hand" | "hand2" | "link" | "click" => Some("Hand"),
+        "help" | "question" | "whatsthis" => Some("Help"),
+        "no" | "unavailable" | "notallowed" | "forbidden" | "none" => Some("No"),
+        "move" | "all" | "sizemove" => Some("SizeAll"),
+        "nesw" | "diag1" | "sizenesw" => Some("SizeNESW"),
+        "ns" | "vertical" | "sizens" | "vresize" => Some("SizeNS"),
+        "nwse" | "diag2" | "sizenwse" => Some("SizeNWSE"),
+        "we" | "horizontal" | "sizewe" | "hresize" => Some("SizeWE"),
+        "up" | "uparrow" | "alternate" => Some("UpArrow"),
+        "cross" | "crosshair" | "precision" | "target" => Some("Crosshair"),
+        _ => None,
+    }
+}
+
+/// Keeps only characters that are safe in a file name.
+fn sanitize_filename(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|ch| {
+            if ch.is_alphanumeric() || matches!(ch, '.' | '-' | '_' | ' ') {
+                ch
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if cleaned.is_empty() {
+        "cursor.cur".to_string()
+    } else {
+        cleaned
+    }
+}
+
+/// Returns `base`, or `stem-2.ext`, `stem-3.ext`, … when taken.
+fn unique_name(used: &mut HashSet<String>, base: &str) -> String {
+    if used.insert(base.to_string()) {
+        return base.to_string();
+    }
+    let path = Path::new(base);
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let ext = path
+        .extension()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mut i = 2;
+    loop {
+        let candidate = if ext.is_empty() {
+            format!("{stem}-{i}")
+        } else {
+            format!("{stem}-{i}.{ext}")
+        };
+        if used.insert(candidate.clone()) {
+            return candidate;
+        }
+        i += 1;
+    }
+}
+
+/// Human-friendly display name from a folder/archive stem.
+fn clean_pack_name(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut prev_ws = false;
+    for ch in raw.trim().chars() {
+        if ch == '_' || ch == '-' || ch.is_whitespace() {
+            if !prev_ws && !out.is_empty() {
+                out.push(' ');
+            }
+            prev_ws = true;
+        } else {
+            out.push(ch);
+            prev_ws = false;
+        }
+    }
+    let mut out = out.trim().to_string();
+    if out.is_empty() {
+        out = "Cursor Pack".to_string();
+    }
+    if out.len() > 80 {
+        out.truncate(80);
+    }
+    out
+}
