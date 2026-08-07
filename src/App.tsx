@@ -1,11 +1,12 @@
 import { useEffect } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { AnimatePresence, motion } from "framer-motion";
 import { Sidebar } from "@/components/Sidebar";
 import { Badge } from "@/components/ui/badge";
 import { Toaster } from "@/components/Toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useAppStore, watchSystemTheme } from "@/store";
-import { useNavigationStore } from "@/store/navigation";
+import { useNavigationStore, type ViewId } from "@/store/navigation";
 import { useKeyboardShortcuts } from "@/lib/shortcuts";
 import { DashboardPage } from "@/features/dashboard/DashboardPage";
 import { OriginalsPage } from "@/features/originals/OriginalsPage";
@@ -15,6 +16,14 @@ import { ImportPage } from "@/features/import/ImportPage";
 import { PresetsPage } from "@/features/presets/PresetsPage";
 import { SettingsPage } from "@/features/settings/SettingsPage";
 import { AboutPage } from "@/features/about/AboutPage";
+import { ArcadePage } from "@/features/arcade/ArcadePage";
+import { ClickerPage } from "@/features/clicker/ClickerPage";
+import { StorePage } from "@/features/store/StorePage";
+import { CollectionPage } from "@/features/collection/CollectionPage";
+import { Hud } from "@/components/game/Hud";
+import { EquippedCursorEffect } from "@/components/game/EquippedCursorEffect";
+import { AchievementToast } from "@/components/game/AchievementToast";
+import { useGameStore } from "@/store/game";
 
 const PAGES: Record<string, React.ComponentType> = {
   dashboard: DashboardPage,
@@ -25,6 +34,10 @@ const PAGES: Record<string, React.ComponentType> = {
   presets: PresetsPage,
   settings: SettingsPage,
   about: AboutPage,
+  arcade: ArcadePage,
+  clicker: ClickerPage,
+  casestore: StorePage,
+  collection: CollectionPage,
 };
 
 function PlatformBadge() {
@@ -74,6 +87,25 @@ export default function App() {
   }, [bootstrap]);
 
   useEffect(() => watchSystemTheme(), []);
+
+  // Start the Arcade game loop (minutes accrual + auto clicker).
+  useEffect(() => {
+    const stop = useGameStore.getState().start();
+    return () => stop();
+  }, []);
+
+  // The tray's "Settings" action asks the frontend to open the Settings page.
+  useEffect(() => {
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
+    let unlisten: (() => void) | undefined;
+    void listen<string>("navigate", (event) => {
+      useNavigationStore.getState().setView(event.payload as ViewId);
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => unlisten?.();
+  }, []);
+
   useKeyboardShortcuts();
 
   return (
@@ -92,6 +124,8 @@ export default function App() {
         <Sidebar platformBadge={<PlatformBadge />} />
 
         <main className="relative z-10 flex min-w-0 flex-1 flex-col">
+          {/* Arcade status bar — Minutes · Coins · Equipped cursor */}
+          <Hud />
           <div className="flex-1 overflow-hidden">
             <AnimatePresence mode="wait">
               <motion.div
@@ -109,6 +143,10 @@ export default function App() {
         </main>
 
         <Toaster />
+
+        {/* Arcade global behaviors */}
+        <EquippedCursorEffect />
+        <AchievementToast />
       </div>
     </TooltipProvider>
   );

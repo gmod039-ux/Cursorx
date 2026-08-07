@@ -2,13 +2,17 @@ import { create } from "zustand";
 import type { LucideIcon } from "lucide-react";
 import {
   LayoutDashboard,
+  Sparkles,
   MousePointer2,
   Eye,
   FolderDown,
   Bookmark,
   Settings,
   Info,
-  Sparkles,
+  Gamepad2,
+  MousePointerClick,
+  PackageOpen,
+  Library,
 } from "lucide-react";
 
 export type ViewId =
@@ -19,24 +23,35 @@ export type ViewId =
   | "import"
   | "presets"
   | "settings"
-  | "about";
+  | "about"
+  | "arcade"
+  | "clicker"
+  | "casestore"
+  | "collection";
+
+export type NavSection = "core" | "game" | "tools";
 
 export interface NavItem {
   id: ViewId;
   label: string;
   icon: LucideIcon;
   shortcut?: string;
+  section?: NavSection;
 }
 
 export const NAV_ITEMS: NavItem[] = [
-  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { id: "originals", label: "CursorX Originals", icon: Sparkles },
-  { id: "packs", label: "Installed Packs", icon: MousePointer2 },
-  { id: "preview", label: "Preview", icon: Eye },
-  { id: "import", label: "Import", icon: FolderDown },
-  { id: "presets", label: "Presets", icon: Bookmark },
-  { id: "settings", label: "Settings", icon: Settings },
-  { id: "about", label: "About", icon: Info },
+  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, section: "core" },
+  { id: "arcade", label: "Arcade", icon: Gamepad2, section: "game" },
+  { id: "clicker", label: "Coin Clicker", icon: MousePointerClick, section: "game" },
+  { id: "casestore", label: "Case Store", icon: PackageOpen, section: "game" },
+  { id: "collection", label: "Collection", icon: Library, section: "game" },
+  { id: "originals", label: "CursorX Originals", icon: Sparkles, section: "tools" },
+  { id: "packs", label: "Installed Packs", icon: MousePointer2, section: "tools" },
+  { id: "preview", label: "Preview", icon: Eye, section: "tools" },
+  { id: "import", label: "Import", icon: FolderDown, section: "tools" },
+  { id: "presets", label: "Presets", icon: Bookmark, section: "tools" },
+  { id: "settings", label: "Settings", icon: Settings, section: "tools" },
+  { id: "about", label: "About", icon: Info, section: "tools" },
 ];
 
 interface NavigationState {
