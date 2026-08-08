@@ -75,14 +75,17 @@ function noise(opts: { dur: number; gain?: number; delay?: number; lowpass?: num
 }
 
 export const sfx = {
-  /** coin tap */
+  /** satisfying coin tap — bright pop with a noise transient */
   click() {
-    tone({ freq: 880, endFreq: 1320, dur: 0.07, type: "square", gain: 0.05 });
+    tone({ freq: 660, endFreq: 1560, dur: 0.09, type: "triangle", gain: 0.09 });
+    tone({ freq: 1320, endFreq: 1760, dur: 0.06, type: "sine", gain: 0.05, delay: 0.02 });
+    noise({ dur: 0.03, gain: 0.04, lowpass: 8000 });
   },
   /** rising blip on combo milestone */
   combo() {
-    tone({ freq: 660, endFreq: 990, dur: 0.09, type: "sine", gain: 0.06 });
-    tone({ freq: 990, endFreq: 1485, dur: 0.12, type: "sine", gain: 0.05, delay: 0.06 });
+    tone({ freq: 660, endFreq: 990, dur: 0.09, type: "sine", gain: 0.07 });
+    tone({ freq: 990, endFreq: 1485, dur: 0.12, type: "sine", gain: 0.06, delay: 0.06 });
+    tone({ freq: 1485, endFreq: 1980, dur: 0.16, type: "sine", gain: 0.05, delay: 0.12 });
   },
   /** buy an upgrade */
   buy() {
@@ -93,13 +96,15 @@ export const sfx = {
   open() {
     noise({ dur: 0.45, gain: 0.08, lowpass: 1200 });
   },
-  /** roulette tick per card pass */
-  tick() {
-    tone({ freq: 1200, endFreq: 900, dur: 0.03, type: "square", gain: 0.035 });
+  /** roulette tick per card pass — pitch/volume scale with spin energy */
+  tick(energy = 1) {
+    const e = Math.min(Math.max(energy, 0), 1);
+    tone({ freq: 980 + 420 * e + Math.random() * 60, endFreq: 760, dur: 0.03, type: "square", gain: 0.02 + 0.014 * e });
   },
   /** landing *thunk* */
   land() {
-    tone({ freq: 160, endFreq: 90, dur: 0.14, type: "sine", gain: 0.12 });
+    tone({ freq: 160, endFreq: 90, dur: 0.14, type: "sine", gain: 0.13 });
+    noise({ dur: 0.08, gain: 0.05, lowpass: 900 });
   },
   /** reveal — common/rare/epic */
   reveal(rarity: string) {
@@ -107,6 +112,12 @@ export const sfx = {
     tone({ freq: base, dur: 0.14, type: "triangle", gain: 0.07 });
     tone({ freq: base * 1.25, dur: 0.18, type: "triangle", gain: 0.06, delay: 0.09 });
     tone({ freq: base * 1.5, dur: 0.24, type: "triangle", gain: 0.05, delay: 0.18 });
+  },
+  /** bright victory chime for non-premium wins (slightly delayed to follow the reveal) */
+  victory() {
+    const seq = [523, 659, 784, 1047];
+    seq.forEach((f, i) => tone({ freq: f, dur: 0.16, type: "triangle", gain: 0.07, delay: 0.24 + i * 0.07 }));
+    tone({ freq: 1047, endFreq: 1568, dur: 0.42, type: "sine", gain: 0.05, delay: 0.52 });
   },
   /** legendary fanfare */
   legendary() {

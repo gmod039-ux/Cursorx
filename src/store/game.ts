@@ -171,9 +171,12 @@ interface GameStore extends SaveData {
   pendingOpen: { caseId: string; winnerId: string; method: PayMethod } | null;
 
   hydrate: () => void;
-  /** starts the 1s game loop; returns a cleanup fn */
+  /** starts the RAF-driven game loop; returns a cleanup fn */
   start: () => () => void;
-  tick: () => void;
+  /** per-frame accrual using delta time (never touches React state) */
+  tick: (dtMs: number) => void;
+  /** folds accrued deltas into the store at a throttled rate */
+  commit: () => void;
 
   click: () => void;
   buyUpgrade: (id: UpgradeId) => { ok: boolean; reason?: "funds" | "max" };
@@ -237,68 +240,138 @@ const CONDITION: Record<string, (snap: GameSnapshot) => boolean> = {
   time_lord: (s) => s.minutes >= 10_000,
 };
 
-let timer: ReturnType<typeof setInterval> | null = null;
+let rafId: number | null = null;
+let pendingAutoCoins = 0;
+let pendingMinutes = 0;
+let partialMinuteMs = 0;
+let commitAccum = 0;
+let lastPersist = 0;
+let lastClickPersist = 0;
 
-export const useGameStore = create<GameStore>((set, get) => ({
-  ...readSave(),
+const COMMIT_MS = 250;
+const PERSIST_MS = 1000;
+
+export const useGameStore = create<GameStore>((set, get) => {
+  const boot = readSave();
+  partialMinuteMs = (boot.stats.partialMinute ?? 0) * 1000;
+  pendingAutoCoins = boot.stats.pendingAutoCoins ?? 0;
+  return {
+  ...boot,
   hydrated: true,
   pendingOpen: null,
 
   hydrate: () => {
     const data = readSave();
+    partialMinuteMs = (data.stats.partialMinute ?? 0) * 1000;
+    pendingAutoCoins = data.stats.pendingAutoCoins ?? 0;
     set({ ...data, hydrated: true });
   },
 
   start: () => {
-    if (timer) return () => clearInterval(timer!);
-    timer = setInterval(() => get().tick(), 1000);
+    if (rafId !== null) {
+      const existing = rafId;
+      return () => {
+        if (rafId === existing) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+      };
+    }
+    let last = performance.now();
+    const loop = (now: number) => {
+      const dt = Math.min(now - last, 3_600_000);
+      last = now;
+      get().tick(dt);
+      commitAccum += dt;
+      if (commitAccum >= COMMIT_MS) {
+        commitAccum = 0;
+        get().commit();
+      }
+      rafId = requestAnimationFrame(loop);
+    };
+    rafId = requestAnimationFrame(loop);
     return () => {
-      if (timer) {
-        clearInterval(timer);
-        timer = null;
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
       }
     };
   },
 
-  tick: () => {
+  tick: (dtMs) => {
     const s = get();
-    const patch: Partial<SaveData> = {};
-
-    // Active-minute accrual: +1 Minute per 60 visible seconds.
-    if (typeof document !== "undefined" && document.visibilityState === "visible") {
-      patch.stats = { ...s.stats, partialMinute: s.stats.partialMinute + 1 };
-      if (patch.stats.partialMinute >= 60) {
-        patch.stats = { ...patch.stats, partialMinute: patch.stats.partialMinute - 60 };
-        patch.minutes = s.minutes + 1;
-        patch.stats.minutesSpent = s.stats.minutesSpent + 1;
+    const visible =
+      typeof document === "undefined" || document.visibilityState === "visible";
+    if (visible && dtMs <= 2000) {
+      partialMinuteMs += dtMs;
+      if (partialMinuteMs >= 60000) {
+        const whole = Math.floor(partialMinuteMs / 60000);
+        partialMinuteMs -= whole * 60000;
+        pendingMinutes += whole;
       }
     }
+    const auto = autoCoinsPerSecond(s.upgrades.autoClicker, s.upgrades.cursorPower);
+    if (auto > 0) pendingAutoCoins += (auto * dtMs) / 1000;
+  },
 
-    // Auto Clicker passive income.
-    const auto = autoCoinsPerSecond(s.upgrades.autoClicker);
-    if (auto > 0) {
-      const pending = s.stats.pendingAutoCoins + auto;
-      const gain = Math.floor(pending);
-      patch.stats = { ...(patch.stats ?? s.stats), pendingAutoCoins: pending - gain };
+  commit: () => {
+    const s = get();
+    const now = Date.now();
+    const patch: Partial<SaveData> = {};
+    let stats = s.stats;
+    let statsChanged = false;
+
+    if (pendingMinutes > 0) {
+      patch.minutes = s.minutes + pendingMinutes;
+      stats = { ...stats, minutesSpent: stats.minutesSpent + pendingMinutes };
+      pendingMinutes = 0;
+      statsChanged = true;
+    }
+
+    if (pendingAutoCoins >= 1) {
+      const gain = Math.floor(pendingAutoCoins);
       if (gain > 0) {
         patch.coins = s.coins + gain;
         patch.totalCoinsEarned = s.totalCoinsEarned + gain;
+        pendingAutoCoins -= gain;
+      } else {
+        pendingAutoCoins = 0;
       }
     }
 
-    // Combo decay.
-    if (s.stats.combo > 0 && Date.now() - s.stats.comboLastAt > COMBO_WINDOW) {
-      patch.stats = { ...(patch.stats ?? s.stats), combo: 0 };
+    if (s.stats.combo > 0 && now - s.stats.comboLastAt > COMBO_WINDOW) {
+      stats = { ...stats, combo: 0 };
+      statsChanged = true;
     }
 
-    const changed = Object.keys(patch).length > 0;
-    if (!changed) return;
-    const next: SaveData = { ...s, ...patch };
-    if (patch.stats) next.stats = { ...s.stats, ...patch.stats };
+    if (patch.minutes === undefined && patch.coins === undefined && !statsChanged) {
+      // Nothing user-visible changed. Persist the fractional accumulators so a
+      // reload doesn't lose passive progress — without a store update that would
+      // re-render every subscriber on every commit tick.
+      if (now - lastPersist >= 2000) {
+        lastPersist = now;
+        const snapshot: SaveData = {
+          ...s,
+          stats: {
+            ...s.stats,
+            partialMinute: Math.floor(partialMinuteMs / 1000),
+            pendingAutoCoins,
+          },
+        };
+        persist(snapshot);
+      }
+      return;
+    }
 
+    if (statsChanged) patch.stats = stats;
+    const next: SaveData = { ...s, ...patch };
+    if (patch.stats) next.stats = stats;
     const newly = evaluateNewAchievements(next);
     grantAchievements(next, newly);
-    persist(next);
+    if (now - lastPersist >= PERSIST_MS) {
+      lastPersist = now;
+      persist(next);
+    }
     set(next);
   },
 
@@ -327,7 +400,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
     };
     const newly = evaluateNewAchievements(next);
     grantAchievements(next, newly);
-    persist(next);
+    const now = Date.now();
+    if (now - lastClickPersist >= 750) {
+      lastClickPersist = now;
+      persist(next);
+    }
     set(next);
   },
 
@@ -492,7 +569,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set(next);
     return { ok: true, reward, streak };
   },
-}));
+};
+});
 
 /** True when the daily reward is still claimable today. */
 export function canClaimDaily(daily: SaveData["daily"]): boolean {

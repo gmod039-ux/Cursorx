@@ -74,3 +74,40 @@ The Rust backend is in `src-tauri/`; `cargo check` there validates it quickly.
   the UI (macOS does not allow third-party apps to replace the system cursor),
   while pack import, preview, presets, backups, and settings remain fully
   functional.
+
+## Windows Build
+
+CursorX ships a native Windows installer (`CursorX-Setup.exe`) built entirely
+on GitHub's Windows runners — no Windows machine is required on your side.
+
+```text
+Your Mac → GitHub → GitHub Actions (windows-latest) → CursorX-Setup.exe
+```
+
+### How to build the Windows installer
+
+1. Push your changes to GitHub (`git push`).
+2. Open your repository on github.com.
+3. Click the **Actions** tab.
+4. In the left sidebar, select **Build Windows**.
+5. Click **Run workflow** → **Run workflow** again to start a manual build.
+6. Wait for the "Build CursorX Windows installer" job to finish (a few minutes).
+7. Open the completed run and scroll to the **Artifacts** section.
+8. Download the **CursorX-Windows** artifact (a ZIP).
+9. Extract the ZIP — it contains `CursorX-Setup.exe`.
+10. Copy the `.exe` to a Windows PC and double-click it to install CursorX.
+
+### Automatic builds
+
+The workflow also runs automatically whenever you push to the `main` or
+`master` branch — no manual trigger needed. To disable automatic runs, remove
+the `push:` block from `.github/workflows/build-windows.yml`.
+
+### How it works
+
+The workflow `.github/workflows/build-windows.yml` runs on `windows-latest`,
+installs Rust (MSVC) and Node.js, restores dependencies from the lockfile with
+`npm ci`, then runs `npm run tauri build -- --bundles nsis`. The Tauri CLI
+compiles the Rust backend, builds the Vite frontend, and packages the app into
+a native NSIS installer, which is renamed to `CursorX-Setup.exe` and uploaded
+as a workflow artifact.

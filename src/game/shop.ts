@@ -18,7 +18,7 @@ export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
     id: "autoClicker",
     name: "Auto Clicker",
     description: "A drone that farms coins passively while you browse.",
-    effect: (level) => `+${level * 10} coins / min`,
+    effect: (level) => `${autoClicksPerSecond(level)} auto clicks / sec`,
     baseCost: 200,
     costGrowth: 1.85,
     maxLevel: 20,
@@ -48,7 +48,22 @@ export function comboMultiplier(combo: number): number {
   return 1 + Math.min(Math.floor(combo / 50), 10);
 }
 
-/** Passive coins per second at a given Auto Clicker level. */
-export function autoCoinsPerSecond(autoClickerLevel: number): number {
-  return (autoClickerLevel * 10) / 60;
+/**
+ * Auto clicks per second at a given Auto Clicker level. Scaled quadratically so
+ * each level feels meaningfully faster: Lv 1 ≈ 5 CPS, Lv 10 ≈ 90 CPS,
+ * Lv 20 ≈ 270 CPS.
+ */
+export function autoClicksPerSecond(autoClickerLevel: number): number {
+  return Math.round(autoClickerLevel * 4 * (1 + autoClickerLevel * 0.12));
+}
+
+/**
+ * Passive coins per second from the Auto Clicker. Each auto click is worth
+ * `coinsPerClick` at your current Cursor Power, so both upgrades compound.
+ */
+export function autoCoinsPerSecond(
+  autoClickerLevel: number,
+  cursorPowerLevel: number,
+): number {
+  return autoClicksPerSecond(autoClickerLevel) * coinsPerClick(cursorPowerLevel);
 }

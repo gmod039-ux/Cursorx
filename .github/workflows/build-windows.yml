@@ -1,0 +1,42 @@
+name: Build Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  build-windows:
+    name: Build CursorX Windows installer
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Rust (stable, MSVC)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install npm dependencies from lockfile
+        run: npm ci
+
+      - name: Build frontend and Windows NSIS installer
+        run: npm run tauri build -- --bundles nsis
+
+      - name: Stage installer as CursorX-Setup.exe
+        shell: bash
+        run: |
+          mkdir -p staging
+          cp src-tauri/target/release/bundle/nsis/*-setup.exe staging/CursorX-Setup.exe
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CursorX-Windows
+          path: staging/CursorX-Setup.exe
+          if-no-files-found: error

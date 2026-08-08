@@ -1,14 +1,15 @@
 import { useState } from "react";
-import { motion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import { PackageOpen, Clock3, Coins, Gift } from "lucide-react";
 import { CASES, oddsSummary } from "@/game/cases";
 import { gameRarityMeta } from "@/game/catalog";
 import { useGameStore } from "@/store/game";
+import { useToastStore } from "@/store/toast";
 import { CaseArt } from "@/components/game/CaseArt";
 import { RarityChip } from "@/components/game/RarityChip";
 import { CaseOpenDialog } from "@/components/game/CaseOpenDialog";
 import { cn } from "@/lib/utils";
-import type { CaseDef, PayMethod } from "@/game/types";
+import type { CaseDef, GameCursor, PayMethod } from "@/game/types";
 
 function fmtPct(pct: number): string {
   if (pct === 0) return "0%";
@@ -139,8 +140,23 @@ function CaseCard({
 
 export function StorePage() {
   const [method, setMethod] = useState<PayMethod>("minutes");
-  const [opening, setOpening] = useState<CaseDef | null>(null);
+  const [opening, setOpening] = useState<{
+    caseId: string;
+    winner: GameCursor;
+    usedFreeCase: boolean;
+  } | null>(null);
   const inventory = useGameStore((s) => s.inventory);
+  const toast = useToastStore((s) => s.toast);
+
+  const handleOpen = (def: CaseDef) => {
+    if (opening) return;
+    const res = useGameStore.getState().startOpen(def.id, method);
+    if (!res.ok) {
+      toast("error", "Can't open case", res.message);
+      return;
+    }
+    setOpening({ caseId: def.id, winner: res.winner, usedFreeCase: res.usedFreeCase });
+  };
 
   return (
     <div className="flex h-full flex-col gap-6 overflow-y-auto p-8">
@@ -190,7 +206,7 @@ export function StorePage() {
             def={def}
             method={method}
             ownedFree={inventory[def.id] ?? 0}
-            onOpen={() => setOpening(def)}
+            onOpen={() => handleOpen(def)}
           />
         ))}
       </div>
@@ -200,9 +216,17 @@ export function StorePage() {
         upgrades raise your chances on every crate.
       </p>
 
-      {opening && (
-        <CaseOpenDialog caseId={opening.id} method={method} onClose={() => setOpening(null)} />
-      )}
+      <AnimatePresence>
+        {opening && (
+          <CaseOpenDialog
+            caseId={opening.caseId}
+            winner={opening.winner}
+            usedFreeCase={opening.usedFreeCase}
+            method={method}
+            onClose={() => setOpening(null)}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }
