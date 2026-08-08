@@ -76,7 +76,61 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     icon: "Clock",
     progress: (s) => `${Math.min(s.minutes, 10_000)} / 10,000 minutes`,
   },
+  {
+    id: "first_launch",
+    name: "Officially Onboarded",
+    description: "Launch CursorX for the very first time.",
+    icon: "Play",
+    progress: (s) => `${Math.min(s.launches, 1)} / 1 launch`,
+  },
+  {
+    id: "hour_marked",
+    name: "Hour Marked",
+    description: "Keep CursorX running for a full hour.",
+    icon: "Hourglass",
+    progress: (s) => `${formatSeconds(s.playtimeSeconds, 3600)} / 1 hour of playtime`,
+  },
+  {
+    id: "five_hours",
+    name: "Night Owl",
+    description: "Bank 5 hours of total playtime.",
+    icon: "Moon",
+    progress: (s) => `${formatSeconds(s.playtimeSeconds, 5 * 3600)} / 5 hours of playtime`,
+  },
+  {
+    id: "day_runner",
+    name: "A Full Day",
+    description: "Spend a full 24 hours inside CursorX.",
+    icon: "CalendarCheck",
+    progress: (s) => `${formatSeconds(s.playtimeSeconds, 24 * 3600)} / 24 hours of playtime`,
+  },
+  {
+    id: "week_warrior",
+    name: "Weekend Warrior",
+    description: "Reach 100 hours of total playtime.",
+    icon: "Flag",
+    progress: (s) => `${formatSeconds(s.playtimeSeconds, 100 * 3600)} / 100 hours of playtime`,
+  },
+  {
+    id: "loyalist",
+    name: "Loyalist",
+    description: "Launch CursorX 10 times.",
+    icon: "Heart",
+    progress: (s) => `${Math.min(s.launches, 10)} / 10 launches`,
+  },
+  {
+    id: "seasoned",
+    name: "Seasoned",
+    description: "Launch CursorX 50 times.",
+    icon: "Medal",
+    progress: (s) => `${Math.min(s.launches, 50)} / 50 launches`,
+  },
 ];
+
+function formatSeconds(seconds: number, target: number): string {
+  const shown = Math.min(Math.floor(seconds / 3600), Math.floor(target / 3600));
+  return `${shown} / ${Math.floor(target / 3600)}`;
+}
 
 export function getAchievement(id: string): AchievementDef | undefined {
   return ACHIEVEMENTS.find((a) => a.id === id);

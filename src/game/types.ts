@@ -121,4 +121,8 @@ export interface GameSnapshot {
   coinsSpent: number;
   minutesSpent: number;
   upgradeLevel: (id: UpgradeId) => number;
+  /** total wall-clock seconds CursorX has been running for this profile */
+  playtimeSeconds: number;
+  /** number of times the app has been launched for this profile */
+  launches: number;
 }

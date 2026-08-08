@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use tauri::State;
 
+use crate::background;
 use crate::domain::settings::AppSettings;
 use crate::error::CmdResult;
 use crate::storage::Store;
@@ -88,4 +89,33 @@ pub async fn open_data_folder(store: State<'_, Arc<Store>>) -> CmdResult<()> {
         )
         .with_detail(e.to_string())
     })
+}
+
+/// Imports a locally chosen image as the active profile's background. The
+/// image is copied into the profile's scope and the reference is persisted in
+/// the scoped settings, so the guest and each Google account keep fully
+/// independent backgrounds. Selecting an image clears any built-in preset.
+#[tauri::command]
+pub async fn set_background_image(
+    store: State<'_, Arc<Store>>,
+    path: String,
+) -> CmdResult<AppSettings> {
+    let abs = background::import_image(&store, &path)?;
+    let mut settings = store.settings();
+    settings.background_preset = None;
+    settings.background_image = Some(abs);
+    store.set_settings(&settings)?;
+    Ok(settings)
+}
+
+/// Clears any custom background (imported image or built-in preset), returning
+/// the app to its plain themed background.
+#[tauri::command]
+pub async fn reset_background(store: State<'_, Arc<Store>>) -> CmdResult<AppSettings> {
+    background::clear_image(&store)?;
+    let mut settings = store.settings();
+    settings.background_preset = None;
+    settings.background_image = None;
+    store.set_settings(&settings)?;
+    Ok(settings)
 }

@@ -10,6 +10,7 @@ use serde::Serialize;
 use crate::domain::now_ms;
 use crate::domain::pack::{CursorPack, PackId};
 use crate::domain::preset::CursorPreset;
+use crate::domain::progression::Progression;
 use crate::domain::settings::{self, AppSettings};
 use crate::error::{AppError, AppErrorCode, CmdResult};
 
@@ -31,6 +32,7 @@ pub struct Store {
     packs: RwLock<Vec<CursorPack>>,
     presets: RwLock<Vec<CursorPreset>>,
     settings: RwLock<AppSettings>,
+    progression: RwLock<Progression>,
 }
 
 impl Store {
@@ -49,6 +51,8 @@ impl Store {
         let packs = read_json_or_default::<Vec<CursorPack>>(&root.join("packs.json"))?;
         let presets = read_json_or_default::<Vec<CursorPreset>>(&root.join("presets.json"))?;
         let settings = read_settings(&root.join("settings.json"))?;
+        let progression =
+            read_json_or_default::<Progression>(&root.join("progression.json"))?;
 
         Ok(Self {
             scope: RwLock::new(root.clone()),
@@ -56,6 +60,7 @@ impl Store {
             packs: RwLock::new(packs),
             presets: RwLock::new(presets),
             settings: RwLock::new(settings),
+            progression: RwLock::new(progression),
         })
     }
 
@@ -117,10 +122,12 @@ impl Store {
         let packs = read_json_or_default::<Vec<CursorPack>>(&dir.join("packs.json"))?;
         let presets = read_json_or_default::<Vec<CursorPreset>>(&dir.join("presets.json"))?;
         let settings = read_settings(&dir.join("settings.json"))?;
+        let progression = read_json_or_default::<Progression>(&dir.join("progression.json"))?;
         *self.scope.write().expect("scope lock poisoned") = dir.to_path_buf();
         *self.packs.write().expect("packs lock poisoned") = packs;
         *self.presets.write().expect("presets lock poisoned") = presets;
         *self.settings.write().expect("settings lock poisoned") = settings;
+        *self.progression.write().expect("progression lock poisoned") = progression;
         Ok(())
     }
 
@@ -239,6 +246,40 @@ impl Store {
     pub fn set_settings(&self, settings: &AppSettings) -> CmdResult<()> {
         *self.settings.write().expect("settings lock poisoned") = settings.clone();
         write_json_atomic(&self.scope_dir().join("settings.json"), settings)
+    }
+
+    // --- Progression ---------------------------------------------------
+
+    /// Returns the active profile's progression snapshot.
+    pub fn progression(&self) -> Progression {
+        self.progression
+            .read()
+            .expect("progression lock poisoned")
+            .clone()
+    }
+
+    /// Persists the active profile's progression snapshot.
+    pub fn set_progression(&self, progression: &Progression) -> CmdResult<()> {
+        *self.progression.write().expect("progression lock poisoned") = progression.clone();
+        write_json_atomic(&self.scope_dir().join("progression.json"), progression)
+    }
+
+    /// Counts this launch for the active profile (called once at startup).
+    pub fn record_launch(&self) -> CmdResult<()> {
+        let mut next = self.progression();
+        next.launches += 1;
+        self.set_progression(&next)
+    }
+
+    /// Adds whole seconds of running time to the active profile and persists.
+    pub fn add_playtime(&self, seconds: i64) -> CmdResult<()> {
+        if seconds <= 0 {
+            return Ok(());
+        }
+        let mut next = self.progression();
+        next.playtime_seconds += seconds;
+        next.updated_at = now_ms();
+        self.set_progression(&next)
     }
 }
 

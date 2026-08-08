@@ -1,5 +1,6 @@
 mod autostart;
 mod auth;
+mod background;
 mod commands;
 mod domain;
 mod error;
@@ -45,7 +46,7 @@ pub fn run() {
             match auth_store.load() {
                 Ok(Some(profile)) => match store.set_active_account(&profile.id) {
                     Ok(()) => eprintln!(
-                        "[cursorx] storage: restored account scope for {}",
+                        "[cursorx] storage: restored account scope for {:?}",
                         profile.email
                     ),
                     Err(err) => eprintln!(
@@ -56,6 +57,44 @@ pub fn run() {
                 Err(err) => eprintln!(
                     "[cursorx] storage: could not restore the sign-in session: {err:?}"
                 ),
+            }
+
+            // Count this launch for the active profile's progression.
+            if let Err(err) = store.record_launch() {
+                eprintln!("[cursorx] progression: failed to record launch: {err:?}");
+            }
+
+            // Playtime tracker: accumulates wall-clock time the process is
+            // actually running and persists it into the active profile's
+            // scope. It runs for the whole application lifetime and keeps
+            // working while the window is hidden in the tray.
+            {
+                let store = store.clone();
+                std::thread::spawn(move || {
+                    use std::time::{Duration, Instant};
+                    const TICK: Duration = Duration::from_secs(5);
+                    let mut last = Instant::now();
+                    let mut scope = store.scope_dir();
+                    loop {
+                        std::thread::sleep(TICK);
+                        let now = Instant::now();
+                        let next_scope = store.scope_dir();
+                        if next_scope != scope {
+                            // The profile switched (sign-in/out/account switch):
+                            // never attribute time across scopes.
+                            scope = next_scope;
+                            last = now;
+                            continue;
+                        }
+                        let elapsed = now.duration_since(last).as_secs() as i64;
+                        last = now;
+                        if elapsed > 0 {
+                            if let Err(err) = store.add_playtime(elapsed) {
+                                eprintln!("[cursorx] progression: failed to persist playtime: {err:?}");
+                            }
+                        }
+                    }
+                });
             }
 
             // The tray is the anchor of the background-mode lifecycle and is
@@ -97,9 +136,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::auth::sign_in_with_google,
             commands::auth::sign_out,
-            commands::auth::get_session,
+            commands::auth::get_current_profile,
             commands::auth::update_profile_name,
             commands::auth::update_profile_avatar,
+            commands::progression::get_progression,
             commands::platform::get_platform_info,
             commands::platform::get_platform_capabilities,
             commands::cursors::read_current_scheme,
@@ -134,6 +174,8 @@ pub fn run() {
             commands::settings::set_auto_start,
             commands::settings::set_close_to_tray,
             commands::settings::set_start_minimized,
+            commands::settings::set_background_image,
+            commands::settings::reset_background,
             commands::settings::open_accessibility_settings,
             commands::settings::open_data_folder,
         ])

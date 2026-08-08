@@ -2,79 +2,48 @@ import { useMemo } from "react";
 import {
   Gamepad2,
   PackageOpen,
-  Crown,
-  Sparkles,
   Library,
   MousePointer2,
-  Coins,
   MousePointerClick,
-  Boxes,
   Flame,
   Clock,
   Gift,
   ArrowRight,
   CheckCircle2,
-  Lock,
 } from "lucide-react";
 import { CASES } from "@/game/cases";
 import { CURSOR_TOTAL, gameRarityMeta, getCursor } from "@/game/catalog";
-import { ACHIEVEMENTS } from "@/game/achievements";
 import { useGameStore, canClaimDaily, dailyRewardForStreak } from "@/store/game";
 import { useNavigationStore } from "@/store/navigation";
 import { useToastStore } from "@/store/toast";
+import { useProgressionStore } from "@/store/progression";
+import { ACHIEVEMENTS } from "@/game/achievements";
+import { useGameSnapshot } from "@/game/useGameSnapshot";
+import { rankForPlaytime, nextRankForPlaytime, formatPlaytime, formatPlaytimeLong } from "@/game/ranks";
 import { GameCursorArt } from "@/game/art";
 import { CaseArt } from "@/components/game/CaseArt";
 import { RarityChip } from "@/components/game/RarityChip";
+import { RankBadge } from "@/components/game/RankBadge";
+import { AchievementGrid } from "@/components/game/AchievementGrid";
 import { cn } from "@/lib/utils";
-import type { GameSnapshot } from "@/game/types";
-
-const ACHIEVE_ICONS: Record<string, typeof PackageOpen> = {
-  PackageOpen,
-  Crown,
-  Sparkles,
-  Library,
-  MousePointer2,
-  Coins,
-  MousePointerClick,
-  Boxes,
-  Flame,
-  Clock,
-};
 
 export function ArcadePage() {
   const minutes = useGameStore((s) => s.minutes);
-  const coins = useGameStore((s) => s.coins);
   const owned = useGameStore((s) => s.owned);
   const equipped = useGameStore((s) => s.equipped);
   const casesOpened = useGameStore((s) => s.casesOpened);
-  const totalClicks = useGameStore((s) => s.totalClicks);
   const bestCombo = useGameStore((s) => s.stats.bestCombo);
-  const totalCoinsEarned = useGameStore((s) => s.totalCoinsEarned);
   const achievements = useGameStore((s) => s.achievements);
   const daily = useGameStore((s) => s.daily);
-  const upgrades = useGameStore((s) => s.upgrades);
   const claimDaily = useGameStore((s) => s.claimDaily);
   const setView = useNavigationStore((s) => s.setView);
   const toast = useToastStore((s) => s.toast);
+  const playtimeSeconds = useProgressionStore((s) => s.playtimeSeconds);
 
+  const snapshot = useGameSnapshot();
   const ownedMap = useMemo(() => new Map(owned.map((o) => [o.id, o])), [owned]);
-  const legendaryOwned = owned.filter((o) => getCursor(o.id).rarity === "legendary").length;
-  const limitedOwned = owned.filter((o) => getCursor(o.id).rarity === "limited").length;
-
-  const snapshot: GameSnapshot = {
-    minutes,
-    coins,
-    totalCoinsEarned,
-    totalClicks,
-    casesOpened,
-    ownedCount: ownedMap.size,
-    legendaryOwned,
-    limitedOwned,
-    bestCombo,
-    coinsSpent: 0,
-    minutesSpent: 0,
-    upgradeLevel: (id) => upgrades[id],
-  };
+  const rank = rankForPlaytime(playtimeSeconds);
+  const next = nextRankForPlaytime(playtimeSeconds);
 
   const canClaim = canClaimDaily(daily);
   const nextDay = canClaim ? daily.streak + 1 : daily.streak;
@@ -214,6 +183,40 @@ export function ArcadePage() {
         ))}
       </div>
 
+      {/* Rank */}
+      <div className="glass-card flex flex-wrap items-center gap-5 rounded-xl p-5">
+        <RankBadge rank={rank} size="lg" />
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-fg-500">
+            Rank
+          </span>
+          <span className="text-xl font-bold tracking-tight text-fg-100">{rank.name}</span>
+          <span className="text-[12px] text-fg-400">{rank.tagline}</span>
+        </div>
+        <div className="ml-auto flex w-full min-w-[240px] max-w-sm flex-1 flex-col gap-1.5">
+          <div className="flex items-center justify-between gap-3 text-[11px]">
+            <span className="font-medium text-fg-300">{formatPlaytime(playtimeSeconds)} playtime</span>
+            {next ? (
+              <span className="text-fg-500">
+                Next: {next.rank.name} at {formatPlaytimeLong(next.requiredSeconds)}
+              </span>
+            ) : (
+              <span className="text-fg-500">Top rank reached</span>
+            )}
+          </div>
+          <div className="h-2 overflow-hidden rounded-full bg-surface-hover">
+            <div
+              className="h-full rounded-full transition-all duration-500"
+              style={{
+                width: `${Math.round((next?.progress ?? 1) * 100)}%`,
+                background: `linear-gradient(90deg, ${rank.colors.from}, ${rank.colors.to})`,
+                boxShadow: `0 0 10px ${rank.colors.glow}`,
+              }}
+            />
+          </div>
+        </div>
+      </div>
+
       {/* Daily rewards */}
       <div className="glass-card rounded-xl p-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -338,51 +341,7 @@ export function ArcadePage() {
             </p>
           </div>
         </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-          {ACHIEVEMENTS.map((a) => {
-            const unlockedAt = achievements[a.id];
-            const Icon = ACHIEVE_ICONS[a.icon] ?? Sparkles;
-            const progress = a.progress(snapshot);
-            return (
-              <div
-                key={a.id}
-                className={cn(
-                  "flex flex-col gap-2 rounded-xl border p-3.5 transition-colors",
-                  unlockedAt
-                    ? "border-amber-400/30 bg-amber-400/5"
-                    : "border-border-subtle bg-surface/30 opacity-75",
-                )}
-              >
-                <div className="flex items-center gap-2.5">
-                  <div
-                    className={cn(
-                      "flex size-9 shrink-0 items-center justify-center rounded-lg",
-                      unlockedAt ? "bg-amber-400/15" : "bg-surface-hover",
-                    )}
-                  >
-                    {unlockedAt ? (
-                      <Icon className="size-4 text-amber-300" />
-                    ) : (
-                      <Lock className="size-3.5 text-fg-500" />
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <span className={cn("block truncate text-[13px] font-semibold tracking-tight", unlockedAt ? "text-amber-100" : "text-fg-200")}>
-                      {a.name}
-                    </span>
-                    <span className="block truncate text-[10px] text-fg-500">
-                      {unlockedAt ? `Unlocked ${new Date(unlockedAt).toLocaleDateString()}` : "Locked"}
-                    </span>
-                  </div>
-                </div>
-                <p className="line-clamp-2 text-[11px] leading-snug text-fg-500">{a.description}</p>
-                <span className={cn("mt-auto truncate font-mono text-[10px]", unlockedAt ? "text-emerald-300" : "text-fg-600")}>
-                  {unlockedAt ? "✓ COMPLETE" : progress}
-                </span>
-              </div>
-            );
-          })}
-        </div>
+        <AchievementGrid unlockedAt={achievements} snapshot={snapshot} />
       </div>
 
       <p className="text-[11px] text-fg-600">

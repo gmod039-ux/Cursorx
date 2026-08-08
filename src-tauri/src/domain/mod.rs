@@ -3,6 +3,7 @@ pub mod cursor;
 pub mod original;
 pub mod pack;
 pub mod preset;
+pub mod progression;
 pub mod settings;
 
 /// Current Unix time in milliseconds.

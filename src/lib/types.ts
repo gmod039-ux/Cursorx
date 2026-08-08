@@ -69,21 +69,34 @@ export interface PackOrigin {
   art: string;
 }
 
-/** The public identity of a signed-in Google account. */
+/** The public identity of the active profile (Google account or guest). */
 export interface GoogleProfile {
-  /** Google account id (`sub`) */
+  /** `"google"` for OAuth accounts, `"guest"` for local beta profiles. */
+  kind: "google" | "guest";
+  /** Google account id (`sub`) for Google profiles; `"guest"` otherwise. */
   id: string;
-  /** effective display name (editable nickname, seeded from Google on first login) */
+  /** effective display name (editable nickname, seeded on first use) */
   name: string;
-  email: string;
+  /** Google account email, present for Google profiles only */
+  email?: string;
   /** Google avatar URL, the fallback when no custom avatar is set */
   picture?: string;
   /** absolute path to the user's persisted custom avatar, when uploaded */
   avatar?: string;
-  /** epoch ms when the account first signed in through this app */
+  /** epoch ms when the profile was first created */
   createdAt: number;
-  /** epoch ms of the most recent successful sign-in */
+  /** epoch ms of the most recent sign-in / profile activation */
   lastSignedInAt: number;
+}
+
+/** Per-profile progression data (playtime + launches), scoped per account. */
+export interface Progression {
+  /** total wall-clock seconds CursorX has been running for this profile */
+  playtimeSeconds: number;
+  /** number of times the app has been launched for this profile */
+  launches: number;
+  /** epoch ms of the last playtime persistence */
+  updatedAt: number;
 }
 
 /** Metadata the frontend sends when installing an original pack. */
@@ -198,10 +211,16 @@ export interface AppSettings {
   language: string;
   autoUpdates: boolean;
   lastActivePackId?: string;
+  /** built-in background preset id (see `src/lib/themes.ts`), when a custom
+   *  background rather than the bare theme is active. Scoped per profile. */
+  backgroundPreset?: string;
+  /** absolute path of an imported background image, when set. Scoped per
+   *  profile. Mutually exclusive with `backgroundPreset`. */
+  backgroundImage?: string;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  schemaVersion: 3,
+  schemaVersion: 4,
   themeId: "midnight",
   themeMode: "dark",
   accent: "indigo",

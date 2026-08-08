@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
+import { open } from "@tauri-apps/plugin-dialog";
 import {
   Settings,
   Palette,
@@ -15,6 +16,7 @@ import {
   RotateCcw,
   Info,
   Activity,
+  ImagePlus,
 } from "lucide-react";
 import { useAppStore } from "@/store";
 import { getDiagnostics, openAccessibilitySettings, openDataFolder } from "@/lib/bridge";
@@ -23,10 +25,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Select } from "@/components/ui/select";
-import { THEMES, ACCENTS, type ThemeMode } from "@/lib/themes";
+import { THEMES, ACCENTS, BACKGROUND_PRESETS, type ThemeMode } from "@/lib/themes";
 import { cn } from "@/lib/utils";
 import { useToastStore } from "@/store/toast";
 import type { Diagnostics } from "@/lib/types";
+
+const isTauriRuntime =
+  typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 interface RowProps {
   title: string;
@@ -76,9 +81,12 @@ export function SettingsPage() {
   const setAutoStart = useAppStore((s) => s.setAutoStart);
   const setCloseToTray = useAppStore((s) => s.setCloseToTray);
   const setStartMinimized = useAppStore((s) => s.setStartMinimized);
+  const setBackgroundImage = useAppStore((s) => s.setBackgroundImage);
+  const resetBackground = useAppStore((s) => s.resetBackground);
   const restoreDefaults = useAppStore((s) => s.restoreDefaults);
   const toast = useToastStore((s) => s.toast);
   const [busy, setBusy] = useState(false);
+  const [backgroundBusy, setBackgroundBusy] = useState(false);
   const [diag, setDiag] = useState<Diagnostics | null>(null);
   const [diagLoading, setDiagLoading] = useState(false);
   const [diagError, setDiagError] = useState<string | null>(null);
@@ -108,6 +116,42 @@ export function SettingsPage() {
     setBusy(false);
     if (res.ok) toast("success", "Settings restored to defaults");
     else toast("error", "Could not reset", res.error.message);
+  }
+
+  async function handlePickBackground() {
+    if (!isTauriRuntime) {
+      toast("error", "Unavailable", "Custom backgrounds are a desktop-app feature.");
+      return;
+    }
+    try {
+      const selected = await open({
+        multiple: false,
+        directory: false,
+        filters: [
+          {
+            name: "Images",
+            extensions: ["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"],
+          },
+        ],
+      });
+      if (!selected || typeof selected !== "string") return;
+      setBackgroundBusy(true);
+      const res = await setBackgroundImage(selected);
+      setBackgroundBusy(false);
+      if (res.ok) toast("success", "Background updated", "Your custom image is now the background.");
+      else toast("error", "Could not set background", res.error.message);
+    } catch (err) {
+      setBackgroundBusy(false);
+      toast("error", "Could not set background", String(err));
+    }
+  }
+
+  async function handleResetBackground() {
+    setBackgroundBusy(true);
+    const res = await resetBackground();
+    setBackgroundBusy(false);
+    if (res.ok) toast("success", "Background reset", "Back to the default ambient background.");
+    else toast("error", "Could not reset background", res.error.message);
   }
 
   const [previewThemeId, setPreviewThemeId] = useState<string>(settings.themeId);
@@ -230,6 +274,104 @@ export function SettingsPage() {
             <span className="ml-2 text-[12px] text-fg-500">
               {Object.values(ACCENTS).find((a) => a.id === settings.accent)?.name ??
                 settings.accent}
+            </span>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Background */}
+      <Card>
+        <CardContent className="flex flex-col gap-4 p-6">
+          <div className="flex items-center gap-2.5">
+            <Layers className="size-4 text-accent-300" />
+            <h2 className="text-[15px] font-semibold tracking-tight text-fg-100">Background</h2>
+            <Badge variant="accent" className="ml-auto">
+              {settings.backgroundImage ? "Custom image" : "Preset"}
+            </Badge>
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+            {Object.values(BACKGROUND_PRESETS).map((p) => {
+              const active =
+                p.id !== "none" && !settings.backgroundImage
+                  ? (settings.backgroundPreset ?? "none") === p.id
+                  : p.id === "none" && !settings.backgroundImage && !settings.backgroundPreset;
+              return (
+                <button
+                  key={p.id}
+                  onClick={() => {
+                    if (p.id === "none") {
+                      if (settings.backgroundImage || settings.backgroundPreset) {
+                        void handleResetBackground();
+                      }
+                      return;
+                    }
+                    if ((settings.backgroundPreset ?? "none") !== p.id) {
+                      void patch(
+                        { backgroundPreset: p.id, backgroundImage: undefined },
+                        `Background set to ${p.name}.`,
+                      );
+                    }
+                  }}
+                  className={cn(
+                    "group flex flex-col gap-2 rounded-xl border p-3 text-left transition-all duration-200",
+                    active
+                      ? "border-accent-500/50 bg-accent-500/10"
+                      : "border-border-subtle bg-surface/40 hover:border-border-strong",
+                  )}
+                >
+                  <div
+                    className="relative flex h-14 w-full items-center justify-center overflow-hidden rounded-lg bg-bg-900"
+                    style={
+                      p.id === "none"
+                        ? undefined
+                        : { background: `${p.css} #0b0b12` }
+                    }
+                  >
+                    {p.id === "none" ? (
+                      <span className="text-[10px] font-medium uppercase tracking-wider text-fg-500">
+                        Solid
+                      </span>
+                    ) : (
+                      <span
+                        className="absolute inset-0 opacity-0 transition-opacity group-hover:opacity-100"
+                        style={{
+                          background:
+                            "radial-gradient(60% 80% at 50% 100%, color-mix(in srgb, var(--color-bg-950) 45%, transparent), transparent 70%)",
+                        }}
+                      />
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="truncate text-[12px] font-medium text-fg-200">{p.name}</span>
+                    {active && <Check className="size-3.5 shrink-0 text-accent-400" />}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Button
+              variant="secondary"
+              size="sm"
+              className="gap-1.5"
+              onClick={() => void handlePickBackground()}
+              disabled={backgroundBusy}
+            >
+              {backgroundBusy ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}
+              Custom image…
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="gap-1.5"
+              onClick={() => void handleResetBackground()}
+              disabled={backgroundBusy}
+            >
+              {backgroundBusy ? <Loader2 className="size-4 animate-spin" /> : <RotateCcw className="size-4" />}
+              Reset
+            </Button>
+            <span className="ml-auto text-[12px] text-fg-500">
+              Backgrounds are saved per profile and follow the active theme.
             </span>
           </div>
         </CardContent>

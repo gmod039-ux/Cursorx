@@ -2,14 +2,20 @@
 //!
 //! Flow: the app opens the system browser to Google's consent screen, runs a
 //! tiny loopback HTTP server that receives the authorization code, exchanges
-//! it for tokens using PKCE plus the OAuth client secret, and persists the
-//! resulting session **only** in the application data directory as a private
-//! file — never in webview `localStorage`, never in the repository.
+//! it for tokens using PKCE, and persists the resulting session **only** in
+//! the application data directory as a private file — never in webview
+//! `localStorage`, never in the repository.
 //!
-//! Configuration is read from the environment at runtime so no secrets live in
-//! the source tree:
-//! - `CURSORX_GOOGLE_CLIENT_ID`       — OAuth Client ID (required)
-//! - `CURSORX_GOOGLE_CLIENT_SECRET`   — OAuth Client Secret (required)
+//! CursorX uses a **public** OAuth client. The Client ID is embedded in the
+//! app (it is not a secret — it ships in the binary by design), the loopback
+//! redirect URI is registered in Google Cloud Console, and PKCE alone
+//! protects the authorization code exchange. No Client Secret is ever
+//! required, so production builds sign in without any environment variables:
+//!
+//! Resolution order for the Client ID (first non-empty wins):
+//!  1. `CURSORX_GOOGLE_CLIENT_ID` environment variable (runtime override)
+//!  2. `CURSORX_GOOGLE_CLIENT_ID` at build time (`option_env!`)
+//!  3. the bundled default [`DEFAULT_GOOGLE_CLIENT_ID`]
 //!
 //! The loopback redirect URI is fixed so it can be registered in the Google
 //! Cloud Console: `http://127.0.0.1:8484/oauth2/callback`.
@@ -35,28 +41,59 @@ const TOKEN_ENDPOINT: &str = "https://oauth2.googleapis.com/token";
 const USERINFO_ENDPOINT: &str = "https://openidconnect.googleapis.com/v1/userinfo";
 const SCOPE: &str = "openid email profile";
 
-/// Environment variable holding the Google OAuth Client ID.
+/// Environment variable holding the Google OAuth Client ID (runtime override).
 pub const CLIENT_ID_ENV: &str = "CURSORX_GOOGLE_CLIENT_ID";
-/// Environment variable holding the Google OAuth Client Secret.
+/// Optional environment variable holding an OAuth Client Secret. Public
+/// clients never need it — it is only used when a confidential build is
+/// configured.
 pub const CLIENT_SECRET_ENV: &str = "CURSORX_GOOGLE_CLIENT_SECRET";
+
+/// Bundled production OAuth Client ID.
+///
+/// This is a **public** client id: it is not a secret, it is embedded in the
+/// app so production Windows/macOS builds work without setting any environment
+/// variables. It must be registered in Google Cloud Console as a public
+/// (Desktop-app) client with the loopback redirect URI
+/// `http://127.0.0.1:8484/oauth2/callback`.
+///
+/// Replace this value with your own production client id when you publish the
+/// app. Builds can also inject one at compile time by setting
+/// `CURSORX_GOOGLE_CLIENT_ID` in the build environment, or at runtime via the
+/// same environment variable — the bundled value is the final fallback so a
+/// plain `tauri build` always has a usable client id.
+pub const DEFAULT_GOOGLE_CLIENT_ID: &str =
+    "76424584983-kko6h1no7dfrtbgnpd33glo5f2l8dn67.apps.googleusercontent.com";
 
 const REDIRECT_TIMEOUT: Duration = Duration::from_secs(180);
 
-/// The public identity of a signed-in Google account, safe to send to the UI.
+/// The public identity of a signed-in account, safe to send to the UI.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GoogleProfile {
+    /// `"google"` for OAuth accounts, `"guest"` for local beta profiles.
+    #[serde(default = "default_profile_kind")]
+    pub kind: String,
+    /// Google account id (`sub`) for Google profiles; `"guest"` otherwise.
     pub id: String,
+    /// effective display name (editable nickname, seeded on first use)
     pub name: String,
-    pub email: String,
+    /// Google account email, present for Google profiles only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    /// Google avatar URL, the fallback when no custom avatar is set.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub picture: Option<String>,
-    /// Absolute path to the user's persisted custom avatar, when set. Falls
-    /// back to `picture` (the Google avatar) in the UI.
+    /// absolute path to the user's persisted custom avatar, when uploaded
     #[serde(skip_serializing_if = "Option::is_none")]
     pub avatar: Option<String>,
+    /// epoch ms when the profile was first created
     pub created_at: i64,
+    /// epoch ms of the most recent sign-in / profile activation
     pub last_signed_in_at: i64,
+}
+
+fn default_profile_kind() -> String {
+    "google".to_string()
 }
 
 /// A persisted OAuth session. Never serialized to the frontend in full.
@@ -197,10 +234,8 @@ impl AuthStore {
         let Some(client_id) = client_id() else {
             return Ok(None);
         };
-        let Some(client_secret) = client_secret() else {
-            return Ok(None);
-        };
-        match refresh_access_token(&session, &client_id, &client_secret) {
+        let client_secret = client_secret();
+        match refresh_access_token(&session, &client_id, client_secret.as_deref()) {
             Ok(updated) => {
                 let _ = self.save(&updated);
                 Ok(Some(updated))
@@ -222,7 +257,7 @@ impl AuthStore {
 /// completes the consent screen or the redirect times out.
 pub fn sign_in(open_browser: impl FnOnce(&str) -> Result<(), String>) -> CmdResult<Session> {
     let client_id = required_client_id()?;
-    let client_secret = required_client_secret()?;
+    let client_secret = client_secret();
 
     // The listener must be bound before the consent URL is opened so the
     // redirect can never race the browser.
@@ -245,15 +280,16 @@ pub fn sign_in(open_browser: impl FnOnce(&str) -> Result<(), String>) -> CmdResu
     })?;
 
     let code = wait_for_code(&listener)?;
-    let token = exchange_code(&code, &verifier, &redirect_uri, &client_id, &client_secret)?;
+    let token = exchange_code(&code, &verifier, &redirect_uri, &client_id, client_secret.as_deref())?;
     let user = fetch_profile(&token.access_token)?;
 
     let name = display_name(&user);
-    let email = user.email.unwrap_or_default();
+    let email = user.email;
     let picture = user.picture;
 
     Ok(Session {
         profile: GoogleProfile {
+            kind: "google".to_string(),
             id: user.sub,
             name,
             email,
@@ -275,18 +311,34 @@ impl Session {
     }
 }
 
-/// Reads the configured Google OAuth Client ID from the environment.
+/// Resolves the Google OAuth Client ID: a runtime environment variable, then a
+/// build-time environment variable, then the bundled production default. A
+/// public client id is never a secret, so it ships inside the binary — no
+/// environment setup is required for production builds.
 fn client_id() -> Option<String> {
-    std::env::var(CLIENT_ID_ENV).ok().filter(|s| !s.trim().is_empty())
+    std::env::var(CLIENT_ID_ENV)
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            option_env!("CURSORX_GOOGLE_CLIENT_ID")
+                .filter(|s| !s.trim().is_empty())
+                .map(str::to_string)
+        })
+        .or_else(|| Some(DEFAULT_GOOGLE_CLIENT_ID.to_string()))
 }
 
-/// Reads the configured Google OAuth Client Secret from the environment.
+/// Reads an optional OAuth Client Secret from the environment. Public clients
+/// (PKCE) never require one; this is only consumed when a confidential client
+/// is configured via `CURSORX_GOOGLE_CLIENT_SECRET`.
 fn client_secret() -> Option<String> {
-    std::env::var(CLIENT_SECRET_ENV).ok().filter(|s| !s.trim().is_empty())
+    std::env::var(CLIENT_SECRET_ENV)
+        .ok()
+        .filter(|s| !s.trim().is_empty())
 }
 
-/// Returns the OAuth Client ID, failing with a clear configuration error when
-/// it is not set.
+/// Returns the OAuth Client ID, failing with a clear configuration error only
+/// when no client id is available at all. In practice the bundled default
+/// always resolves, so production builds never hit this path.
 fn required_client_id() -> CmdResult<String> {
     client_id().ok_or_else(|| {
         AppError::new(
@@ -297,21 +349,6 @@ fn required_client_id() -> CmdResult<String> {
             "Set the {CLIENT_ID_ENV} environment variable to your Google OAuth Client ID."
         ))
         .with_hint("Create an OAuth Client ID in Google Cloud Console and register the redirect URI http://127.0.0.1:8484/oauth2/callback.")
-    })
-}
-
-/// Returns the OAuth Client Secret, failing with a clear configuration error
-/// when it is not set.
-fn required_client_secret() -> CmdResult<String> {
-    client_secret().ok_or_else(|| {
-        AppError::new(
-            AppErrorCode::InvalidArgument,
-            "Google sign-in is not configured.",
-        )
-        .with_detail(format!(
-            "Set the {CLIENT_SECRET_ENV} environment variable to your Google OAuth Client Secret."
-        ))
-        .with_hint("Create an OAuth Client ID in Google Cloud Console, open its client secret, and export CURSORX_GOOGLE_CLIENT_SECRET.")
     })
 }
 
@@ -431,23 +468,26 @@ fn handle_redirect(stream: std::net::TcpStream) -> CmdResult<String> {
     }
 }
 
-/// Exchanges the authorization code for tokens using PKCE and the OAuth
-/// client secret.
+/// Exchanges the authorization code for tokens using PKCE. `client_secret` is
+/// optional: public clients (the production configuration) omit it and rely on
+/// PKCE alone; confidential builds may provide it.
 fn exchange_code(
     code: &str,
     verifier: &str,
     redirect_uri: &str,
     client_id: &str,
-    client_secret: &str,
+    client_secret: Option<&str>,
 ) -> CmdResult<Token> {
-    let form: Vec<(&str, &str)> = vec![
+    let mut form: Vec<(&str, &str)> = vec![
         ("grant_type", "authorization_code"),
         ("code", code),
         ("redirect_uri", redirect_uri),
         ("client_id", client_id),
-        ("client_secret", client_secret),
         ("code_verifier", verifier),
     ];
+    if let Some(secret) = client_secret {
+        form.push(("client_secret", secret));
+    }
     let body = encode_query(&form);
     let (status, text) = post_form(TOKEN_ENDPOINT, &body)?;
     if !(200..300).contains(&status) {
@@ -461,11 +501,12 @@ fn exchange_code(
     token.into_token()
 }
 
-/// Refreshes an expired access token via the refresh token grant.
+/// Refreshes an expired access token via the refresh token grant. `client_secret`
+/// is optional for public clients, mirroring [`exchange_code`].
 fn refresh_access_token(
     session: &Session,
     client_id: &str,
-    client_secret: &str,
+    client_secret: Option<&str>,
 ) -> CmdResult<Session> {
     let refresh_token = session.refresh_token.as_ref().ok_or_else(|| {
         AppError::new(
@@ -473,12 +514,14 @@ fn refresh_access_token(
             "the saved session has no refresh token; sign in again",
         )
     })?;
-    let form: Vec<(&str, &str)> = vec![
+    let mut form: Vec<(&str, &str)> = vec![
         ("grant_type", "refresh_token"),
         ("refresh_token", refresh_token),
         ("client_id", client_id),
-        ("client_secret", client_secret),
     ];
+    if let Some(secret) = client_secret {
+        form.push(("client_secret", secret));
+    }
     let body = encode_query(&form);
     let (status, text) = post_form(TOKEN_ENDPOINT, &body)?;
     if !(200..300).contains(&status) {

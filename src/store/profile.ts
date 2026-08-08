@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import {
-  getSession as getSessionBridge,
+  getCurrentProfile as getCurrentProfileBridge,
   signInWithGoogle as signInWithGoogleBridge,
   signOut as signOutBridge,
   updateProfileName as updateProfileNameBridge,
@@ -9,21 +9,26 @@ import {
 import type { BridgeResult, GoogleProfile } from "@/lib/types";
 
 interface ProfileState {
-  /** the signed-in Google account, or null when signed out (guest) */
+  /**
+   * The active profile. This is either the signed-in Google account or the
+   * local guest (signed-out, beta) profile — both share the same editable
+   * identity UI and scoped data. The guest profile is always present, so
+   * `profile` is `null` only while the persisted session is being restored.
+   */
   profile: GoogleProfile | null;
   /** true while the persisted session is being restored at startup */
   restoring: boolean;
   /** true while the OAuth browser flow is running */
   signingIn: boolean;
-  /** restore the persisted session (token refresh happens in the backend) */
+  /** restore the current profile (guest or Google) at startup */
   refresh: () => Promise<void>;
   /** start the Google OAuth flow */
   signIn: () => Promise<BridgeResult<GoogleProfile>>;
-  /** sign out and clear the persisted session, returning to guest state */
-  signOut: () => Promise<BridgeResult<null>>;
-  /** persist a new nickname for the active account */
+  /** sign out and return to the clean local guest profile */
+  signOut: () => Promise<BridgeResult<GoogleProfile>>;
+  /** persist a new nickname for the active profile */
   updateName: (name: string) => Promise<BridgeResult<GoogleProfile>>;
-  /** persist a locally chosen image as the active account's avatar */
+  /** persist a locally chosen image as the active profile's avatar */
   updateAvatar: (path: string) => Promise<BridgeResult<GoogleProfile>>;
 }
 
@@ -34,9 +39,9 @@ export const useProfileStore = create<ProfileState>((set) => ({
 
   refresh: async () => {
     set({ restoring: true });
-    const result = await getSessionBridge();
+    const result = await getCurrentProfileBridge();
     if (result.ok) {
-      set({ profile: result.data ?? null, restoring: false });
+      set({ profile: result.data, restoring: false });
     } else {
       set({ profile: null, restoring: false });
     }
@@ -52,7 +57,7 @@ export const useProfileStore = create<ProfileState>((set) => ({
 
   signOut: async () => {
     const result = await signOutBridge();
-    if (result.ok) set({ profile: null });
+    if (result.ok) set({ profile: result.data });
     return result;
   },
 
@@ -71,7 +76,7 @@ export const useProfileStore = create<ProfileState>((set) => ({
 
 /**
  * The key namespace scoping localStorage-backed user state (game save,
- * originals favorites) to the active account so switching accounts never
+ * originals favorites) to the active profile so switching profiles never
  * leaks one user's data to another.
  */
 export function accountScopeKey(): string {

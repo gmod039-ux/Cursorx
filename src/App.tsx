@@ -26,7 +26,9 @@ import { CollectionPage } from "@/features/collection/CollectionPage";
 import { Hud } from "@/components/game/Hud";
 import { EquippedCursorEffect } from "@/components/game/EquippedCursorEffect";
 import { AchievementToast } from "@/components/game/AchievementToast";
+import { BackgroundLayer } from "@/components/BackgroundLayer";
 import { useGameStore } from "@/store/game";
+import { useProgressionStore } from "@/store/progression";
 
 const PAGES: Record<string, React.ComponentType> = {
   dashboard: DashboardPage,
@@ -112,6 +114,11 @@ export default function App() {
     return () => stop();
   }, []);
 
+  // Poll the backend for playtime/launch progression (rank + achievements).
+  useEffect(() => {
+    return useProgressionStore.getState().start();
+  }, []);
+
   // The tray's "Settings" action asks the frontend to open the Settings page.
   useEffect(() => {
     if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
@@ -129,15 +136,7 @@ export default function App() {
   return (
     <TooltipProvider delayDuration={400}>
       <div className="flex h-screen w-screen overflow-hidden bg-bg-950">
-        {/* Ambient background glow — adapts to the active theme */}
-        <div
-          aria-hidden
-          className="pointer-events-none fixed inset-0 z-0"
-          style={{
-            background:
-              "radial-gradient(60% 50% at 15% 0%, color-mix(in srgb, var(--color-violet-glow) 12%, transparent) 0%, transparent 60%), radial-gradient(50% 40% at 90% 100%, color-mix(in srgb, var(--color-cyan-glow) 8%, transparent) 0%, transparent 60%)",
-          }}
-        />
+        <BackgroundLayer />
 
         <Sidebar platformBadge={<PlatformBadge />} />
 

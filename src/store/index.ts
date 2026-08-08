@@ -18,7 +18,9 @@ import {
   listPresets,
   restoreBackup as restoreBackupBridge,
   restoreDefaults as restoreDefaultsBridge,
+  resetBackground as resetBackgroundBridge,
   setAutoStart as setAutoStartBridge,
+  setBackgroundImage as setBackgroundImageBridge,
   setCloseToTray as setCloseToTrayBridge,
   setStartMinimized as setStartMinimizedBridge,
   togglePackFavorite as togglePackFavoriteBridge,
@@ -41,6 +43,7 @@ import type {
 import { DEFAULT_SETTINGS } from "@/lib/types";
 import { applyTheme, applyUIPreferences, type AccentId } from "@/lib/themes";
 import { useProfileStore } from "@/store/profile";
+import { useProgressionStore } from "@/store/progression";
 
 interface AppState {
   /** loaded once at startup from the Rust backend */
@@ -98,6 +101,11 @@ interface AppState {
   setAutoStart: (enabled: boolean) => Promise<BridgeResult<AppSettings>>;
   setCloseToTray: (enabled: boolean) => Promise<BridgeResult<AppSettings>>;
   setStartMinimized: (enabled: boolean) => Promise<BridgeResult<AppSettings>>;
+
+  /** imports a local image as the active profile's background */
+  setBackgroundImage: (path: string) => Promise<BridgeResult<AppSettings>>;
+  /** clears any custom background for the active profile */
+  resetBackground: () => Promise<BridgeResult<AppSettings>>;
 
   /** hydrate all backend state at startup */
   bootstrap: () => Promise<void>;
@@ -272,6 +280,17 @@ export const useAppStore = create<AppState>((set, get) => ({
     return result;
   },
 
+  setBackgroundImage: async (path) => {
+    const result = await setBackgroundImageBridge(path);
+    if (result.ok) set({ settings: result.data });
+    return result;
+  },
+  resetBackground: async () => {
+    const result = await resetBackgroundBridge();
+    if (result.ok) set({ settings: result.data });
+    return result;
+  },
+
   bootstrap: async () => {
     set({ platformLoading: true });
     const platformResult = await getPlatformInfo();
@@ -303,6 +322,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       get().refreshPresets(),
       get().refreshBackups(),
       useProfileStore.getState().refresh(),
+      useProgressionStore.getState().refresh(),
     ]);
   },
 
@@ -312,6 +332,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       get().refreshPacks(),
       get().refreshPresets(),
       get().refreshBackups(),
+      useProgressionStore.getState().refresh(),
     ]);
   },
 }));

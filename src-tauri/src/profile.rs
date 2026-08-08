@@ -7,11 +7,19 @@
 //! <app_data>/accounts/<google-id>/profile.json
 //! ```
 //!
+//! The guest (signed-out, beta) profile lives in the guest scope at the app
+//! data root:
+//!
+//! ```text
+//! <app_data>/profile.json
+//! ```
+//!
 //! The document holds the user-editable identity (nickname and custom avatar)
 //! while the raw Google identity (id/email/picture) always comes from the
 //! signed-in OAuth session. On first login the profile is seeded from the
 //! Google account (Google name as nickname, Google avatar as fallback), then
-//! the user's own edits persist across sign-ins and restarts.
+//! the user's own edits persist across sign-ins and restarts. Guests get the
+//! same editable profile experience without any Google account.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -27,6 +35,9 @@ use crate::storage::Store;
 const AVATAR_MAX_BYTES: u64 = 8 * 1024 * 1024;
 /// Accepted avatar image extensions.
 const AVATAR_EXTS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp"];
+
+/// Stable id of the local guest (signed-out) profile.
+pub const GUEST_ID: &str = "guest";
 
 /// The user-editable half of an account profile.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -83,6 +94,24 @@ pub fn effective_profile(store: &Store, google: &GoogleProfile) -> CmdResult<Goo
         }
     };
     Ok(effective_from_doc(google, &doc, &scope))
+}
+
+/// Activates the guest scope (signs out any Google account) and returns the
+/// guest profile, creating its editable document on first use. The guest
+/// identity is a local, beta/testing profile that never requires Google.
+pub fn activate_guest(store: &Store) -> CmdResult<GoogleProfile> {
+    store.clear_active_account()?;
+    let guest = GoogleProfile {
+        kind: "guest".to_string(),
+        id: GUEST_ID.to_string(),
+        name: "Guest".to_string(),
+        email: None,
+        picture: None,
+        avatar: None,
+        created_at: now_ms(),
+        last_signed_in_at: now_ms(),
+    };
+    effective_profile(store, &guest)
 }
 
 /// Updates and persists the editable nickname for the active account.
@@ -181,10 +210,11 @@ pub fn update_avatar(
     Ok(effective_from_doc(google, &doc, &scope))
 }
 
-/// Merges the raw Google identity with the persisted editable profile,
-/// exposing the avatar as an absolute path the UI can render directly.
+/// Merges the raw identity (Google or guest) with the persisted editable
+/// profile, exposing the avatar as an absolute path the UI can render directly.
 fn effective_from_doc(google: &GoogleProfile, doc: &ProfileDoc, scope: &Path) -> GoogleProfile {
     GoogleProfile {
+        kind: google.kind.clone(),
         id: google.id.clone(),
         name: doc.name.clone(),
         email: google.email.clone(),
@@ -255,9 +285,10 @@ mod tests {
 
     fn google(id: &str) -> GoogleProfile {
         GoogleProfile {
+            kind: "google".to_string(),
             id: id.to_string(),
             name: format!("Google {id}"),
-            email: format!("{id}@gmail.com"),
+            email: Some(format!("{id}@gmail.com")),
             picture: Some(format!("https://example.com/{id}.png")),
             avatar: None,
             created_at: 1,
@@ -358,5 +389,28 @@ mod tests {
         store.clear_active_account().unwrap();
         assert!(store.active_account_id().is_none());
         assert_eq!(store.scope_dir(), store.root());
+    }
+
+    #[test]
+    fn guest_profile_is_editable_and_isolated_from_google() {
+        let store = Store::open(temp_dir("guest")).unwrap();
+        let guest = activate_guest(&store).unwrap();
+        assert_eq!(guest.id, GUEST_ID);
+        assert_eq!(guest.kind, "guest");
+        assert_eq!(store.active_account_id().as_deref(), None);
+
+        // Guests can set a nickname that persists across activation.
+        let renamed = update_name(&store, &guest, "Solo").unwrap();
+        assert_eq!(renamed.name, "Solo");
+        assert_eq!(renamed.kind, "guest");
+
+        // A Google account signs in with its own profile, never the guest's.
+        let g = google("g9");
+        let effective = activate_account(&store, &g).unwrap();
+        assert_eq!(effective.name, "Google g9");
+
+        // Signing out returns to the guest scope with the guest's nickname.
+        let back = activate_guest(&store).unwrap();
+        assert_eq!(back.name, "Solo");
     }
 }

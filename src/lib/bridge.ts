@@ -13,6 +13,7 @@ import type {
   OriginalMeta,
   PackPreview,
   PlatformInfo,
+  Progression,
 } from "./types";
 
 /**
@@ -74,7 +75,7 @@ export function getPlatformInfo(): Promise<BridgeResult<PlatformInfo>> {
   return invokeCommand<PlatformInfo>("get_platform_info");
 }
 
-/* --- Google sign-in ------------------------------------------------ */
+/* --- Google sign-in & profiles ------------------------------------- */
 
 /**
  * Starts the real Google OAuth (PKCE) flow in the system browser. Resolves
@@ -86,28 +87,42 @@ export function signInWithGoogle(): Promise<BridgeResult<GoogleProfile>> {
   return invokeCommand<GoogleProfile>("sign_in_with_google");
 }
 
-/** Signs out by discarding the persisted session. */
-export function signOut(): Promise<BridgeResult<null>> {
-  return invokeCommand<null>("sign_out");
+/**
+ * Signs out by discarding the persisted session and returning to the clean
+ * local guest profile.
+ */
+export function signOut(): Promise<BridgeResult<GoogleProfile>> {
+  return invokeCommand<GoogleProfile>("sign_out");
 }
 
-/** Restores the persisted session after an app restart, if any. */
-export function getSession(): Promise<BridgeResult<GoogleProfile | null>> {
-  return invokeCommand<GoogleProfile | null>("get_session");
+/**
+ * Returns the current profile: the signed-in Google account when a session
+ * exists, otherwise the local guest (signed-out) profile. The guest profile
+ * is always present, so the result is never `null`.
+ */
+export function getCurrentProfile(): Promise<BridgeResult<GoogleProfile>> {
+  return invokeCommand<GoogleProfile>("get_current_profile");
 }
 
-/** Persists a new nickname for the active account and returns the profile. */
+/** Persists a new nickname for the active profile (Google or guest). */
 export function updateProfileName(
   name: string,
 ): Promise<BridgeResult<GoogleProfile>> {
   return invokeCommand<GoogleProfile>("update_profile_name", { name });
 }
 
-/** Persists a locally chosen image as the active account's avatar. */
+/** Persists a locally chosen image as the active profile's avatar. */
 export function updateProfileAvatar(
   path: string,
 ): Promise<BridgeResult<GoogleProfile>> {
   return invokeCommand<GoogleProfile>("update_profile_avatar", { path });
+}
+
+/* --- Progression ---------------------------------------------------- */
+
+/** Returns the active profile's playtime/launch progression snapshot. */
+export function getProgression(): Promise<BridgeResult<Progression>> {
+  return invokeCommand<Progression>("get_progression");
 }
 
 /* --- Storage ------------------------------------------------------- */
@@ -136,6 +151,18 @@ export function updateAppSettings(
   settings: AppSettings,
 ): Promise<BridgeResult<AppSettings>> {
   return invokeCommand<AppSettings>("update_app_settings", { settings });
+}
+
+/** Imports a local image as the active profile's background. */
+export function setBackgroundImage(
+  path: string,
+): Promise<BridgeResult<AppSettings>> {
+  return invokeCommand<AppSettings>("set_background_image", { path });
+}
+
+/** Clears any custom background (image or preset) for the active profile. */
+export function resetBackground(): Promise<BridgeResult<AppSettings>> {
+  return invokeCommand<AppSettings>("reset_background");
 }
 
 /* --- Packs --------------------------------------------------------- */

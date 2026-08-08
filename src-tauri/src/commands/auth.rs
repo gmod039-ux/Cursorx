@@ -5,7 +5,7 @@ use std::sync::Arc;
 use tauri::State;
 
 use crate::auth::{self, AuthStore, GoogleProfile};
-use crate::error::{AppError, AppErrorCode, CmdResult};
+use crate::error::CmdResult;
 use crate::profile;
 use crate::storage::Store;
 
@@ -28,66 +28,55 @@ pub fn sign_in_with_google(store: State<'_, Arc<Store>>) -> CmdResult<GoogleProf
 
 /// Signs out by discarding the persisted session and returning the store to
 /// the clean guest scope. No account data is removed from disk, but it is no
-/// longer loaded, so nothing from the previous account leaks into the UI.
+/// longer loaded, so nothing from the previous account leaks into the UI. The
+/// guest profile is activated and returned.
 #[tauri::command]
-pub fn sign_out(store: State<'_, Arc<Store>>) -> CmdResult<()> {
+pub fn sign_out(store: State<'_, Arc<Store>>) -> CmdResult<GoogleProfile> {
     let auth_store = AuthStore::new(store.root());
     auth_store.clear()?;
-    store.clear_active_account()
+    profile::activate_guest(&store)
 }
 
-/// Restores the persisted session after an app restart, refreshing the access
-/// token when it expired, and loads that account's editable profile. Returns
-/// `None` when no (usable) session exists.
+/// Returns the current profile: the signed-in Google account when a usable
+/// session exists, otherwise the local guest (signed-out) profile. The guest
+/// profile is always present, so this command never returns `None`.
 #[tauri::command]
-pub fn get_session(store: State<'_, Arc<Store>>) -> CmdResult<Option<GoogleProfile>> {
-    let auth_store = AuthStore::new(store.root());
-    let Some(profile) = auth_store.load()? else {
-        return Ok(None);
-    };
-    // Self-heal: make sure the store is scoped to this account even if the
-    // process was started before the scope was switched.
-    if store.active_account_id().as_deref() != Some(profile.id.as_str()) {
-        store.set_active_account(&profile.id)?;
-    }
-    profile::effective_profile(&store, &profile).map(Some)
+pub fn get_current_profile(store: State<'_, Arc<Store>>) -> CmdResult<GoogleProfile> {
+    current_identity(&store)
 }
 
-/// Persists a new nickname for the active account and returns the updated
-/// profile.
+/// Persists a new nickname for the active profile — Google account or guest —
+/// and returns the updated profile.
 #[tauri::command]
 pub fn update_profile_name(
     store: State<'_, Arc<Store>>,
     name: String,
 ) -> CmdResult<GoogleProfile> {
-    let profile = require_active_account(&store)?;
+    let profile = current_identity(&store)?;
     profile::update_name(&store, &profile, &name)
 }
 
-/// Persists a locally chosen image as the active account's avatar and returns
-/// the updated profile.
+/// Persists a locally chosen image as the active profile's avatar — Google
+/// account or guest — and returns the updated profile.
 #[tauri::command]
 pub fn update_profile_avatar(
     store: State<'_, Arc<Store>>,
     path: String,
 ) -> CmdResult<GoogleProfile> {
-    let profile = require_active_account(&store)?;
+    let profile = current_identity(&store)?;
     profile::update_avatar(&store, &profile, &path)
 }
 
-/// Loads the persisted session and ensures the store is scoped to that
-/// account, failing with a clear "not signed in" error when there is none.
-fn require_active_account(store: &Store) -> CmdResult<GoogleProfile> {
+/// Resolves the active identity: the signed-in Google account (ensuring the
+/// store is scoped to it) or the guest profile in the guest scope. Signing
+/// out simply removes the OAuth session; the guest identity is always there.
+fn current_identity(store: &Store) -> CmdResult<GoogleProfile> {
     let auth_store = AuthStore::new(store.root());
-    let profile = auth_store.load()?.ok_or_else(|| {
-        AppError::new(
-            AppErrorCode::PermissionDenied,
-            "You are not signed in.",
-        )
-        .with_hint("Sign in with your Google account to edit your profile.")
-    })?;
-    if store.active_account_id().as_deref() != Some(profile.id.as_str()) {
-        store.set_active_account(&profile.id)?;
+    if let Some(profile) = auth_store.load()? {
+        if store.active_account_id().as_deref() != Some(profile.id.as_str()) {
+            store.set_active_account(&profile.id)?;
+        }
+        return profile::effective_profile(store, &profile);
     }
-    Ok(profile)
+    profile::activate_guest(store)
 }

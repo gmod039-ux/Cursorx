@@ -43,12 +43,20 @@ pub struct AppSettings {
     /// Id of the pack that is currently active, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_active_pack_id: Option<String>,
+    /// Built-in background preset id (`src/lib/themes.ts`), when a custom
+    /// background rather than the bare theme is active. Scoped per profile.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub background_preset: Option<String>,
+    /// Absolute path of an imported background image, when one is set. Scoped
+    /// per profile. Mutually exclusive with `background_preset`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub background_image: Option<String>,
 }
 
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
-            schema_version: 3,
+            schema_version: 4,
             theme_id: "midnight".to_string(),
             theme_mode: "dark".to_string(),
             accent: "indigo".to_string(),
@@ -63,6 +71,8 @@ impl Default for AppSettings {
             language: "en".to_string(),
             auto_updates: true,
             last_active_pack_id: None,
+            background_preset: None,
+            background_image: None,
         }
     }
 }
@@ -149,17 +159,17 @@ fn default_keep() -> i32 {
 }
 
 impl AppSettingsV1 {
-    /// Converts a v1 document into the v3 shape, preserving the user's
+    /// Converts a v1 document into the v4 shape, preserving the user's
     /// theme selection: dark → the default "Midnight" theme, light →
     /// "Midnight" in light mode, system → "Midnight" following the OS.
-    fn into_v3(self) -> AppSettings {
+    fn into_v4(self) -> AppSettings {
         let (theme_id, theme_mode) = match self.theme.as_str() {
             "light" => ("midnight".to_string(), "light".to_string()),
             "system" => ("midnight".to_string(), "system".to_string()),
             _ => ("midnight".to_string(), "dark".to_string()),
         };
         AppSettings {
-            schema_version: 3,
+            schema_version: 4,
             theme_id,
             theme_mode,
             accent: "indigo".to_string(),
@@ -174,17 +184,19 @@ impl AppSettingsV1 {
             language: "en".to_string(),
             auto_updates: true,
             last_active_pack_id: self.last_active_pack_id,
+            background_preset: None,
+            background_image: None,
         }
     }
 }
 
 impl AppSettingsV2 {
-    /// Converts a v2 document into the v3 shape. The old `tray_enabled`
+    /// Converts a v2 document into the v4 shape. The old `tray_enabled`
     /// flag governed both the tray's presence and close-to-tray behavior,
     /// so it maps straight onto `close_to_tray`.
-    fn into_v3(self) -> AppSettings {
+    fn into_v4(self) -> AppSettings {
         AppSettings {
-            schema_version: 3,
+            schema_version: 4,
             theme_id: if self.theme_id.is_empty() {
                 "midnight".to_string()
             } else {
@@ -211,14 +223,18 @@ impl AppSettingsV2 {
             language: self.language,
             auto_updates: self.auto_updates,
             last_active_pack_id: self.last_active_pack_id,
+            background_preset: None,
+            background_image: None,
         }
     }
 }
 
-/// Deserializes settings, transparently migrating older documents to v3.
+/// Deserializes settings, transparently migrating older documents to v4.
 ///
-/// v3 documents are parsed as-is; v2 and v1 (or missing schema version) go
-/// through their migration paths.
+/// v4 documents are parsed as-is; v3, v2 and v1 (or missing schema version)
+/// go through their migration paths. v3 documents already contain every field
+/// (the new v4 fields are optional and default to `None`), so they are parsed
+/// directly and simply bumped to the current schema version.
 pub fn parse_settings(raw: &str) -> Result<AppSettings, serde_json::Error> {
     let version: serde_json::Value = serde_json::from_str(raw)?;
     let schema = version
@@ -226,13 +242,15 @@ pub fn parse_settings(raw: &str) -> Result<AppSettings, serde_json::Error> {
         .and_then(serde_json::Value::as_i64)
         .unwrap_or(1);
     if schema >= 3 {
-        serde_json::from_str(raw)
+        let mut settings: AppSettings = serde_json::from_str(raw)?;
+        settings.schema_version = 4;
+        Ok(settings)
     } else if schema == 2 {
         let v2: AppSettingsV2 = serde_json::from_str(raw)?;
-        Ok(v2.into_v3())
+        Ok(v2.into_v4())
     } else {
         let v1: AppSettingsV1 = serde_json::from_str(raw)?;
-        Ok(v1.into_v3())
+        Ok(v1.into_v4())
     }
 }
 
@@ -241,10 +259,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_v3_documents_unchanged() {
+    fn parses_v4_documents_unchanged() {
         let raw = r#"{"schemaVersion":3,"themeId":"nord","themeMode":"system","accent":"cyan","favoriteThemes":["nord"],"autoStart":true,"backupEnabled":true,"backupsKeep":5,"closeToTray":false,"startMinimized":true,"animationsEnabled":true,"transparencyEnabled":true,"language":"en","autoUpdates":true}"#;
         let settings = parse_settings(raw).unwrap();
-        assert_eq!(settings.schema_version, 3);
+        assert_eq!(settings.schema_version, 4);
         assert_eq!(settings.theme_id, "nord");
         assert_eq!(settings.theme_mode, "system");
         assert_eq!(settings.accent, "cyan");
@@ -253,13 +271,15 @@ mod tests {
         assert_eq!(settings.backups_keep, 5);
         assert!(!settings.close_to_tray);
         assert!(settings.start_minimized);
+        assert_eq!(settings.background_preset, None);
+        assert_eq!(settings.background_image, None);
     }
 
     #[test]
     fn migrates_v1_documents() {
         let raw = r#"{"schemaVersion":1,"theme":"light","autoStart":false,"backupEnabled":true,"backupsKeep":10,"trayEnabled":false,"startMinimized":false}"#;
         let settings = parse_settings(raw).unwrap();
-        assert_eq!(settings.schema_version, 3);
+        assert_eq!(settings.schema_version, 4);
         assert_eq!(settings.theme_id, "midnight");
         assert_eq!(settings.theme_mode, "light");
         assert_eq!(settings.accent, "indigo");
@@ -272,7 +292,7 @@ mod tests {
     fn migrates_v2_documents() {
         let raw = r#"{"schemaVersion":2,"themeId":"nord","themeMode":"system","accent":"cyan","favoriteThemes":["nord"],"autoStart":true,"backupEnabled":true,"backupsKeep":5,"trayEnabled":true,"startMinimized":true,"animationsEnabled":true,"transparencyEnabled":true,"language":"en","autoUpdates":true}"#;
         let settings = parse_settings(raw).unwrap();
-        assert_eq!(settings.schema_version, 3);
+        assert_eq!(settings.schema_version, 4);
         assert_eq!(settings.theme_id, "nord");
         assert!(settings.close_to_tray);
         assert!(settings.start_minimized);
@@ -283,7 +303,7 @@ mod tests {
     fn migrates_v2_with_tray_disabled() {
         let raw = r#"{"schemaVersion":2,"themeId":"midnight","themeMode":"dark","accent":"indigo","trayEnabled":false,"startMinimized":false}"#;
         let settings = parse_settings(raw).unwrap();
-        assert_eq!(settings.schema_version, 3);
+        assert_eq!(settings.schema_version, 4);
         assert!(!settings.close_to_tray);
     }
 
@@ -291,7 +311,7 @@ mod tests {
     fn migrates_documents_without_a_schema_version() {
         let raw = r#"{"theme":"dark","autoStart":true}"#;
         let settings = parse_settings(raw).unwrap();
-        assert_eq!(settings.schema_version, 3);
+        assert_eq!(settings.schema_version, 4);
         assert_eq!(settings.theme_mode, "dark");
         assert!(settings.auto_start);
     }

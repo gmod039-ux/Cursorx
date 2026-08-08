@@ -20,6 +20,7 @@ import {
 import { ACHIEVEMENTS } from "@/game/achievements";
 import { sfx, unlockAudio } from "@/game/sounds";
 import { accountScopeKey } from "@/store/profile";
+import { useProgressionStore } from "@/store/progression";
 
 const DAY_MS = 86_400_000;
 const COMBO_WINDOW = 3000;
@@ -199,6 +200,7 @@ interface GameStore extends SaveData {
 function evaluateNewAchievements(s: SaveData): string[] {
   const legendaryOwned = s.owned.filter((o) => getCursorRarity(o.id) === "legendary").length;
   const limitedOwned = s.owned.filter((o) => getCursorRarity(o.id) === "limited").length;
+  const progression = useProgressionStore.getState();
   const snap: GameSnapshot = {
     minutes: s.minutes,
     coins: s.coins,
@@ -211,6 +213,8 @@ function evaluateNewAchievements(s: SaveData): string[] {
     bestCombo: s.stats.bestCombo,
     coinsSpent: s.stats.coinsSpent,
     minutesSpent: s.stats.minutesSpent,
+    playtimeSeconds: progression.playtimeSeconds,
+    launches: progression.launches,
     upgradeLevel: (id: UpgradeId) => s.upgrades[id] ?? 0,
   };
 
@@ -247,7 +251,28 @@ const CONDITION: Record<string, (snap: GameSnapshot) => boolean> = {
   case_addict: (s) => s.casesOpened >= 10,
   combo_king: (s) => s.bestCombo >= 200,
   time_lord: (s) => s.minutes >= 10_000,
+  first_launch: (s) => s.launches >= 1,
+  hour_marked: (s) => s.playtimeSeconds >= 60 * 60,
+  five_hours: (s) => s.playtimeSeconds >= 5 * 60 * 60,
+  day_runner: (s) => s.playtimeSeconds >= 24 * 60 * 60,
+  week_warrior: (s) => s.playtimeSeconds >= 100 * 60 * 60,
+  loyalist: (s) => s.launches >= 10,
+  seasoned: (s) => s.launches >= 50,
 };
+
+/** Re-evaluates playtime/launch achievements whenever progression changes. */
+useProgressionStore.subscribe((next, prev) => {
+  if (next.playtimeSeconds === prev.playtimeSeconds && next.launches === prev.launches) {
+    return;
+  }
+  const s = useGameStore.getState();
+  const newly = evaluateNewAchievements(s);
+  if (newly.length === 0) return;
+  const nextSave = { ...s };
+  grantAchievements(nextSave, newly);
+  persist(nextSave);
+  useGameStore.setState(nextSave);
+});
 
 let rafId: number | null = null;
 let pendingAutoCoins = 0;

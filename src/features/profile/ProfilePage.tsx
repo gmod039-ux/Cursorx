@@ -14,6 +14,10 @@ import {
   Camera,
   Check,
   X,
+  Trophy,
+  Rocket,
+  Sparkles,
+  Gamepad2,
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -22,6 +26,18 @@ import { Input } from "@/components/ui/input";
 import { PageHeader, EmptyState } from "@/components/PageHeader";
 import { useProfileStore } from "@/store/profile";
 import { useToastStore } from "@/store/toast";
+import { useProgressionStore } from "@/store/progression";
+import { useGameStore } from "@/store/game";
+import { useGameSnapshot } from "@/game/useGameSnapshot";
+import { ACHIEVEMENTS } from "@/game/achievements";
+import {
+  rankForPlaytime,
+  nextRankForPlaytime,
+  formatPlaytime,
+  formatPlaytimeLong,
+} from "@/game/ranks";
+import { RankBadge } from "@/components/game/RankBadge";
+import { AchievementGrid } from "@/components/game/AchievementGrid";
 import type { BridgeError, GoogleProfile } from "@/lib/types";
 
 const isTauriRuntime =
@@ -96,6 +112,13 @@ export function ProfilePage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<BridgeError | null>(null);
 
+  const playtimeSeconds = useProgressionStore((s) => s.playtimeSeconds);
+  const launches = useProgressionStore((s) => s.launches);
+  const achievements = useGameStore((s) => s.achievements);
+  const snapshot = useGameSnapshot();
+  const rank = rankForPlaytime(playtimeSeconds);
+  const next = nextRankForPlaytime(playtimeSeconds);
+
   // Nickname editing
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(profile?.name ?? "");
@@ -105,6 +128,8 @@ export function ProfilePage() {
   useEffect(() => {
     setNameDraft(profile?.name ?? "");
   }, [profile?.name]);
+
+  const isGuest = profile?.kind === "guest";
 
   async function handleSignIn() {
     setError(null);
@@ -127,7 +152,7 @@ export function ProfilePage() {
     setBusy(true);
     const res = await signOut();
     setBusy(false);
-    if (res.ok) toast("info", "Signed out", "Your Google account is no longer connected.");
+    if (res.ok) toast("info", "Signed out", "Back to your local guest profile.");
     else toast("error", "Sign-out failed", res.error.message);
   }
 
@@ -143,7 +168,7 @@ export function ProfilePage() {
     setNameBusy(false);
     if (res.ok) {
       setEditingName(false);
-      toast("success", "Nickname updated", "Your nickname is saved to your account.");
+      toast("success", "Nickname updated", "Your nickname is saved to this profile.");
     } else {
       setError(res.error);
       toast("error", "Could not update nickname", res.error.message);
@@ -166,7 +191,7 @@ export function ProfilePage() {
       setAvatarBusy(true);
       const res = await updateAvatar(selected);
       setAvatarBusy(false);
-      if (res.ok) toast("success", "Avatar updated", "Your new avatar is saved to your account.");
+      if (res.ok) toast("success", "Avatar updated", "Your new avatar is saved to this profile.");
       else {
         setError(res.error);
         toast("error", "Could not update avatar", res.error.message);
@@ -187,271 +212,335 @@ export function ProfilePage() {
       <PageHeader
         icon={User}
         title="Profile"
-        description="Sign in with your Google account to get your own account-scoped profile, settings, and saved state across restarts. Your cursor packs, presets, and backups stay local and are never sent anywhere."
-        badge={profile ? <Badge variant="success">Signed in</Badge> : undefined}
+        description="Guest mode works fully offline with its own saved state. Sign in with Google to keep that state synced to your account on this device."
+        badge={
+          profile ? (
+            isGuest ? (
+              <Badge variant="default">Guest mode</Badge>
+            ) : (
+              <Badge variant="success">Signed in</Badge>
+            )
+          ) : undefined
+        }
       />
 
       {restoring ? (
         <EmptyState
           icon={User}
-          title="Restoring your session…"
-          description="Checking whether you are still signed in."
+          title="Restoring your profile…"
+          description="Checking whether you are signed in."
         />
       ) : !profile ? (
-        <div className="grid gap-6 lg:grid-cols-[1.1fr_1fr]">
-          <Card>
-            <CardContent className="flex flex-col gap-5 p-8">
-              <div className="flex items-center gap-4">
-                <div className="flex size-14 items-center justify-center rounded-2xl bg-accent-500/10 ring-1 ring-inset ring-accent-500/20">
-                  <GoogleMark />
-                </div>
-                <div className="flex flex-col gap-0.5">
-                  <span className="text-[15px] font-semibold tracking-tight text-fg-100">
-                    Sign in with Google
-                  </span>
-                  <span className="text-[12px] text-fg-400">
-                    Real OAuth 2.0 with PKCE — no passwords stored by CursorX.
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-3">
-                {[
-                  "Your profile picture, name, and email from Google",
-                  "Your session survives app restarts (tokens refresh automatically)",
-                  "Each Google account gets its own settings and saved state — switching accounts never mixes data",
-                ].map((item) => (
-                  <div key={item} className="flex items-start gap-2.5">
-                    <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" />
-                    <span className="text-[13px] leading-relaxed text-fg-300">{item}</span>
-                  </div>
-                ))}
-              </div>
-
-              <Button
-                size="lg"
-                className="mt-1 w-full gap-2.5"
-                onClick={() => void handleSignIn()}
-                disabled={busy || signingIn}
-              >
-                {busy || signingIn ? (
-                  <Loader2 className="size-4 animate-spin" />
-                ) : (
-                  <GoogleMark />
-                )}
-                {busy || signingIn ? "Waiting for Google…" : "Continue with Google"}
-              </Button>
-
-              {error && (
-                <div className="flex flex-col gap-1 rounded-lg border border-danger/25 bg-danger/10 p-3">
-                  <span className="text-[12px] font-medium text-danger">{error.message}</span>
-                  {error.hint && <span className="text-[11px] leading-relaxed text-danger/80">{error.hint}</span>}
-                  {error.detail && (
-                    <span className="text-[11px] leading-relaxed text-danger/60">{error.detail}</span>
-                  )}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardContent className="flex flex-col gap-4 p-8">
-              <h2 className="text-[13px] font-semibold uppercase tracking-wider text-fg-400">
-                How it works
-              </h2>
-              <ol className="flex flex-col gap-3">
-                {[
-                  "A browser window opens Google's official consent screen.",
-                  "You choose an account and approve the requested scopes.",
-                  "CursorX receives a one-time code on a local callback and exchanges it for a short-lived token using PKCE.",
-                  "Your profile and account-scoped data are stored privately in the app data folder and restored on the next launch.",
-                ].map((step, i) => (
-                  <li key={step} className="flex items-start gap-2.5">
-                    <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-surface-hover text-[11px] font-semibold text-fg-300">
-                      {i + 1}
-                    </span>
-                    <span className="text-[13px] leading-relaxed text-fg-300">{step}</span>
-                  </li>
-                ))}
-              </ol>
-            </CardContent>
-          </Card>
-        </div>
+        <EmptyState
+          icon={User}
+          title="Could not load your profile"
+          description="Try restarting CursorX."
+        />
       ) : (
         <div className="grid gap-6 lg:grid-cols-[1.1fr_1fr]">
-          <Card className="border-accent-500/30">
-            <CardContent className="flex flex-col gap-5 p-8">
-              <div className="flex items-start gap-5">
-                <div className="relative shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => void handlePickAvatar()}
-                    disabled={avatarBusy}
-                    title="Change avatar"
-                    className="group relative block rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-accent-500/50"
-                  >
-                    {avatarBusy ? (
-                      <div className="flex size-16 items-center justify-center rounded-2xl bg-accent-500/15 ring-1 ring-inset ring-accent-500/25">
-                        <Loader2 className="size-5 animate-spin text-accent-300" />
-                      </div>
-                    ) : (
-                      <Avatar profile={profile} />
-                    )}
-                    <span className="absolute inset-0 flex items-center justify-center rounded-2xl bg-bg-950/55 text-accent-200 opacity-0 transition-opacity group-hover:opacity-100">
-                      <Camera className="size-5" />
-                    </span>
-                  </button>
-                </div>
+          <div className="flex flex-col gap-6">
+            {/* Identity */}
+            <Card className={isGuest ? "" : "border-accent-500/30"}>
+              <CardContent className="flex flex-col gap-5 p-8">
+                <div className="flex items-start gap-5">
+                  <div className="relative shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void handlePickAvatar()}
+                      disabled={avatarBusy}
+                      title="Change avatar"
+                      className="group relative block rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-accent-500/50"
+                    >
+                      {avatarBusy ? (
+                        <div className="flex size-16 items-center justify-center rounded-2xl bg-accent-500/15 ring-1 ring-inset ring-accent-500/25">
+                          <Loader2 className="size-5 animate-spin text-accent-300" />
+                        </div>
+                      ) : (
+                        <Avatar profile={profile} />
+                      )}
+                      <span className="absolute inset-0 flex items-center justify-center rounded-2xl bg-bg-950/55 text-accent-200 opacity-0 transition-opacity group-hover:opacity-100">
+                        <Camera className="size-5" />
+                      </span>
+                    </button>
+                  </div>
 
-                <div className="flex min-w-0 flex-col gap-1 pt-0.5">
-                  {editingName ? (
-                    <div className="flex items-center gap-2">
-                      <Input
-                        value={nameDraft}
-                        onChange={(e) => setNameDraft(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") void handleSaveName();
-                          if (e.key === "Escape") {
+                  <div className="flex min-w-0 flex-col gap-1 pt-0.5">
+                    {editingName ? (
+                      <div className="flex items-center gap-2">
+                        <Input
+                          value={nameDraft}
+                          onChange={(e) => setNameDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") void handleSaveName();
+                            if (e.key === "Escape") {
+                              setNameDraft(profile.name);
+                              setEditingName(false);
+                            }
+                          }}
+                          autoFocus
+                          maxLength={40}
+                          className="h-8 max-w-[220px]"
+                          placeholder="Nickname"
+                        />
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="size-8 gap-1.5 px-2"
+                          onClick={() => void handleSaveName()}
+                          disabled={nameBusy}
+                          title="Save nickname"
+                        >
+                          {nameBusy ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="size-8 gap-1.5 px-2"
+                          onClick={() => {
                             setNameDraft(profile.name);
                             setEditingName(false);
-                          }
-                        }}
-                        autoFocus
-                        maxLength={40}
-                        className="h-8 max-w-[220px]"
-                        placeholder="Nickname"
-                      />
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="size-8 gap-1.5 px-2"
-                        onClick={() => void handleSaveName()}
-                        disabled={nameBusy}
-                        title="Save nickname"
-                      >
-                        {nameBusy ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="size-8 gap-1.5 px-2"
-                        onClick={() => {
-                          setNameDraft(profile.name);
-                          setEditingName(false);
-                        }}
-                        disabled={nameBusy}
-                        title="Cancel"
-                      >
-                        <X className="size-4" />
-                      </Button>
-                    </div>
-                  ) : (
-                    <span className="group/name flex items-center gap-2">
-                      <span className="truncate text-xl font-semibold tracking-tight text-fg-100">
-                        {profile.name}
+                          }}
+                          disabled={nameBusy}
+                          title="Cancel"
+                        >
+                          <X className="size-4" />
+                        </Button>
+                      </div>
+                    ) : (
+                      <span className="group/name flex items-center gap-2">
+                        <span className="truncate text-xl font-semibold tracking-tight text-fg-100">
+                          {profile.name}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setEditingName(true)}
+                          title="Edit nickname"
+                          className="flex size-6 items-center justify-center rounded-md text-fg-500 opacity-0 transition-opacity hover:bg-surface-hover hover:text-fg-200 group-hover/name:opacity-100"
+                        >
+                          <Pencil className="size-3.5" />
+                        </button>
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => setEditingName(true)}
-                        title="Edit nickname"
-                        className="flex size-6 items-center justify-center rounded-md text-fg-500 opacity-0 transition-opacity hover:bg-surface-hover hover:text-fg-200 group-hover/name:opacity-100"
-                      >
-                        <Pencil className="size-3.5" />
-                      </button>
+                    )}
+                    <span className="flex items-center gap-1.5 text-[13px] text-fg-400">
+                      {isGuest ? (
+                        <>
+                          <Sparkles className="size-3.5" />
+                          <span>Local guest profile — nothing is uploaded</span>
+                        </>
+                      ) : (
+                        <>
+                          <Mail className="size-3.5" />
+                          <span className="truncate">{profile.email ?? "Google account"}</span>
+                        </>
+                      )}
                     </span>
-                  )}
-                  <span className="flex items-center gap-1.5 text-[13px] text-fg-400">
-                    <Mail className="size-3.5" />
-                    <span className="truncate">{profile.email}</span>
-                  </span>
-                  {editingName && (
-                    <span className="text-[11px] text-fg-500">
-                      Enter to save · Esc to cancel
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="flex items-center gap-2.5 rounded-lg border border-border-subtle bg-surface/40 px-4 py-3">
-                  <AtSign className="size-4 text-fg-500" />
-                  <div className="flex flex-col">
-                    <span className="text-[10px] uppercase tracking-wider text-fg-500">Account id</span>
-                    <span className="font-mono text-[12px] text-fg-200">{profile.id.slice(0, 16)}…</span>
+                    {editingName && (
+                      <span className="text-[11px] text-fg-500">
+                        Enter to save · Esc to cancel
+                      </span>
+                    )}
                   </div>
                 </div>
-                <div className="flex items-center gap-2.5 rounded-lg border border-border-subtle bg-surface/40 px-4 py-3">
-                  <Clock className="size-4 text-fg-500" />
-                  <div className="flex flex-col">
-                    <span className="text-[10px] uppercase tracking-wider text-fg-500">Last sign-in</span>
-                    <span className="text-[12px] text-fg-200">
-                      {new Date(profile.lastSignedInAt).toLocaleString()}
-                    </span>
-                  </div>
-                </div>
-              </div>
 
-              <div className="flex flex-col gap-3">
-                {[
-                  "Your session is restored automatically when you reopen CursorX",
-                  "Your nickname and avatar are stored privately and follow this account",
-                  "Signed out here returns you to a clean guest state on this device",
-                ].map((item) => (
-                  <div key={item} className="flex items-start gap-2.5">
-                    <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" />
-                    <span className="text-[13px] leading-relaxed text-fg-300">{item}</span>
-                  </div>
-                ))}
-              </div>
-
-              {error && (
-                <div className="flex flex-col gap-1 rounded-lg border border-danger/25 bg-danger/10 p-3">
-                  <span className="text-[12px] font-medium text-danger">{error.message}</span>
-                  {error.hint && <span className="text-[11px] leading-relaxed text-danger/80">{error.hint}</span>}
-                  {error.detail && (
-                    <span className="text-[11px] leading-relaxed text-danger/60">{error.detail}</span>
-                  )}
-                </div>
-              )}
-
-              <Button
-                variant="destructive"
-                className="mt-1 w-full gap-2"
-                onClick={() => void handleSignOut()}
-                disabled={busy || editingName}
-              >
-                {busy ? <Loader2 className="size-4 animate-spin" /> : <LogOut className="size-4" />}
-                Sign out
-              </Button>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardContent className="flex flex-col gap-4 p-8">
-              <h2 className="text-[13px] font-semibold uppercase tracking-wider text-fg-400">
-                Your data is account-scoped
-              </h2>
-              <p className="text-[13px] leading-relaxed text-fg-300">
-                Signing in does not upload your cursor packs, presets, backups, themes, or
-                preferences anywhere. Each Google account keeps its own copy locally, so
-                signing into a different account loads only that account's data — never the
-                previous one's.
-              </p>
-              <div className="flex flex-col gap-3 pt-1">
-                {["Local cursor library", "Saved presets & backups", "Themes & preferences", "Arcade progress"].map(
-                  (label) => (
-                    <div
-                      key={label}
-                      className="flex items-center justify-between rounded-lg border border-border-subtle bg-surface/40 px-4 py-3"
-                    >
-                      <span className="text-[13px] text-fg-300">{label}</span>
-                      <Badge variant="success">Per account</Badge>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="flex items-center gap-2.5 rounded-lg border border-border-subtle bg-surface/40 px-4 py-3">
+                    <AtSign className="size-4 text-fg-500" />
+                    <div className="flex flex-col">
+                      <span className="text-[10px] uppercase tracking-wider text-fg-500">Profile id</span>
+                      <span className="font-mono text-[12px] text-fg-200">
+                        {isGuest ? "guest" : profile.id.slice(0, 16) + "…"}
+                      </span>
                     </div>
-                  ),
+                  </div>
+                  <div className="flex items-center gap-2.5 rounded-lg border border-border-subtle bg-surface/40 px-4 py-3">
+                    <Clock className="size-4 text-fg-500" />
+                    <div className="flex flex-col">
+                      <span className="text-[10px] uppercase tracking-wider text-fg-500">
+                        {isGuest ? "Mode" : "Last sign-in"}
+                      </span>
+                      <span className="text-[12px] text-fg-200">
+                        {isGuest ? "Offline / beta" : new Date(profile.lastSignedInAt).toLocaleString()}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-3">
+                  {isGuest
+                    ? [
+                        "Your nickname, avatar, rank, and achievements are saved locally on this device",
+                        "Nothing is uploaded — CursorX is fully usable without an account",
+                        "Sign in whenever you like to keep going under your Google identity",
+                      ].map((item) => (
+                        <div key={item} className="flex items-start gap-2.5">
+                          <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" />
+                          <span className="text-[13px] leading-relaxed text-fg-300">{item}</span>
+                        </div>
+                      ))
+                    : [
+                        "Your session is restored automatically when you reopen CursorX",
+                        "Your nickname and avatar are stored privately and follow this account",
+                        "Signed out here returns you to your local guest profile on this device",
+                      ].map((item) => (
+                        <div key={item} className="flex items-start gap-2.5">
+                          <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" />
+                          <span className="text-[13px] leading-relaxed text-fg-300">{item}</span>
+                        </div>
+                      ))}
+                </div>
+
+                {error && (
+                  <div className="flex flex-col gap-1 rounded-lg border border-danger/25 bg-danger/10 p-3">
+                    <span className="text-[12px] font-medium text-danger">{error.message}</span>
+                    {error.hint && <span className="text-[11px] leading-relaxed text-danger/80">{error.hint}</span>}
+                    {error.detail && (
+                      <span className="text-[11px] leading-relaxed text-danger/60">{error.detail}</span>
+                    )}
+                  </div>
                 )}
-              </div>
-            </CardContent>
-          </Card>
+
+                {isGuest ? (
+                  <Button
+                    size="lg"
+                    className="mt-1 w-full gap-2.5"
+                    onClick={() => void handleSignIn()}
+                    disabled={busy || signingIn}
+                  >
+                    {busy || signingIn ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <GoogleMark />
+                    )}
+                    {busy || signingIn ? "Waiting for Google…" : "Sign in with Google"}
+                  </Button>
+                ) : (
+                  <Button
+                    variant="destructive"
+                    className="mt-1 w-full gap-2"
+                    onClick={() => void handleSignOut()}
+                    disabled={busy || editingName}
+                  >
+                    {busy ? <Loader2 className="size-4 animate-spin" /> : <LogOut className="size-4" />}
+                    Sign out
+                  </Button>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Rank & playtime */}
+            <Card>
+              <CardContent className="flex flex-col gap-5 p-8">
+                <div className="flex items-center gap-2.5">
+                  <Trophy className="size-4 text-accent-300" />
+                  <h2 className="text-[13px] font-semibold uppercase tracking-wider text-fg-400">
+                    Rank & playtime
+                  </h2>
+                </div>
+                <div className="flex flex-wrap items-center gap-5">
+                  <RankBadge rank={rank} size="lg" />
+                  <div className="flex min-w-0 flex-col gap-0.5">
+                    <span className="text-xl font-bold tracking-tight text-fg-100">{rank.name}</span>
+                    <span className="text-[12px] text-fg-400">{rank.tagline}</span>
+                    <span className="mt-0.5 flex items-center gap-1.5 text-[12px] text-fg-500">
+                      <Rocket className="size-3.5" />
+                      {launches} launch{launches === 1 ? "" : "es"} · {formatPlaytime(playtimeSeconds)} of playtime
+                    </span>
+                  </div>
+                </div>
+                {next && (
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-fg-300">Next rank</span>
+                      <span className="text-fg-500">
+                        {next.rank.name} at {formatPlaytimeLong(next.requiredSeconds)}
+                      </span>
+                    </div>
+                    <div className="h-2 overflow-hidden rounded-full bg-surface-hover">
+                      <div
+                        className="h-full rounded-full transition-all duration-500"
+                        style={{
+                          width: `${Math.round(next.progress * 100)}%`,
+                          background: `linear-gradient(90deg, ${rank.colors.from}, ${rank.colors.to})`,
+                          boxShadow: `0 0 10px ${rank.colors.glow}`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+
+          <div className="flex flex-col gap-6">
+            {isGuest ? (
+              <Card>
+                <CardContent className="flex flex-col gap-4 p-8">
+                  <h2 className="text-[13px] font-semibold uppercase tracking-wider text-fg-400">
+                    Why sign in?
+                  </h2>
+                  <div className="flex flex-col gap-3">
+                    {[
+                      "Your profile picture, name, and email from Google",
+                      "Your session survives restarts (tokens refresh automatically)",
+                      "Each Google account gets its own settings, saved state, and progression — switching accounts never mixes data",
+                    ].map((item) => (
+                      <div key={item} className="flex items-start gap-2.5">
+                        <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" />
+                        <span className="text-[13px] leading-relaxed text-fg-300">{item}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-2 rounded-lg border border-border-subtle bg-surface/40 px-3 py-2.5 text-[12px] leading-relaxed text-fg-500">
+                    <Sparkles className="size-3.5 shrink-0 text-accent-300" />
+                    Signing in never uploads your cursor packs, presets, backups, or preferences.
+                  </div>
+                </CardContent>
+              </Card>
+            ) : (
+              <Card>
+                <CardContent className="flex flex-col gap-4 p-8">
+                  <h2 className="text-[13px] font-semibold uppercase tracking-wider text-fg-400">
+                    Your data is account-scoped
+                  </h2>
+                  <p className="text-[13px] leading-relaxed text-fg-300">
+                    Signing in does not upload your cursor packs, presets, backups, themes, or
+                    preferences anywhere. Each Google account keeps its own copy locally, so
+                    signing into a different account loads only that account's data — never the
+                    previous one's.
+                  </p>
+                  <div className="flex flex-col gap-3 pt-1">
+                    {["Local cursor library", "Saved presets & backups", "Themes & preferences", "Arcade progress"].map(
+                      (label) => (
+                        <div
+                          key={label}
+                          className="flex items-center justify-between rounded-lg border border-border-subtle bg-surface/40 px-4 py-3"
+                        >
+                          <span className="text-[13px] text-fg-300">{label}</span>
+                          <Badge variant="success">Per account</Badge>
+                        </div>
+                      ),
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Achievements */}
+            <Card>
+              <CardContent className="flex flex-col gap-4 p-8">
+                <div className="flex items-center gap-2.5">
+                  <Gamepad2 className="size-4 text-accent-300" />
+                  <h2 className="text-[13px] font-semibold uppercase tracking-wider text-fg-400">
+                    Achievements
+                  </h2>
+                  <Badge variant="accent" className="ml-auto">
+                    {Object.keys(achievements).length} / {ACHIEVEMENTS.length}
+                  </Badge>
+                </div>
+                <AchievementGrid unlockedAt={achievements} snapshot={snapshot} />
+              </CardContent>
+            </Card>
+          </div>
         </div>
       )}
     </motion.div>

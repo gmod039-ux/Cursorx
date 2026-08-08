@@ -42,6 +42,89 @@ export type AccentId =
   | "orange"
   | "rose";
 
+/** Ambient background layer behind the app chrome (preset gradient). */
+export type BackgroundPresetId =
+  | "none"
+  | "midnight-dunes"
+  | "aurora"
+  | "neon-grid"
+  | "ember-wind"
+  | "ocean-depth"
+  | "violet-storm"
+  | "sunset-mesh"
+  | "lava-flow";
+
+/** A selectable ambient background preset (independent of the theme palette). */
+export interface BackgroundPreset {
+  id: BackgroundPresetId;
+  name: string;
+  /** CSS background stack applied to the root background layer. */
+  css: string;
+  /** True when the preset is bright — needs a dark scrim for readability. */
+  bright: boolean;
+}
+
+export const BACKGROUND_PRESETS: Record<BackgroundPresetId, BackgroundPreset> = {
+  none: {
+    id: "none",
+    name: "None (solid)",
+    css: "none",
+    bright: false,
+  },
+  "midnight-dunes": {
+    id: "midnight-dunes",
+    name: "Midnight Dunes",
+    css: "radial-gradient(1200px 800px at 15% -10%, rgba(99,102,241,0.28), transparent 60%), radial-gradient(1000px 700px at 110% 20%, rgba(34,211,238,0.16), transparent 55%), radial-gradient(900px 900px at 50% 120%, rgba(139,92,246,0.2), transparent 60%)",
+    bright: false,
+  },
+  aurora: {
+    id: "aurora",
+    name: "Aurora",
+    css: "linear-gradient(140deg, rgba(16,185,129,0.22), rgba(14,165,233,0.14) 45%, rgba(168,85,247,0.2))",
+    bright: false,
+  },
+  "neon-grid": {
+    id: "neon-grid",
+    name: "Neon Grid",
+    css: "radial-gradient(900px 600px at 20% 0%, rgba(217,70,239,0.22), transparent 55%), linear-gradient(rgba(255,255,255,0.04) 1px, transparent 1px) 0 0 / 44px 44px, linear-gradient(90deg, rgba(255,255,255,0.04) 1px, transparent 1px) 0 0 / 44px 44px",
+    bright: false,
+  },
+  "ember-wind": {
+    id: "ember-wind",
+    name: "Ember Wind",
+    css: "linear-gradient(135deg, rgba(249,115,22,0.2), rgba(225,29,72,0.14) 55%, rgba(190,18,60,0.2))",
+    bright: false,
+  },
+  "ocean-depth": {
+    id: "ocean-depth",
+    name: "Ocean Depth",
+    css: "radial-gradient(1100px 800px at 85% -20%, rgba(14,165,233,0.25), transparent 55%), radial-gradient(900px 700px at 0% 100%, rgba(2,132,199,0.18), transparent 55%)",
+    bright: false,
+  },
+  "violet-storm": {
+    id: "violet-storm",
+    name: "Violet Storm",
+    css: "radial-gradient(1200px 900px at 50% -30%, rgba(168,85,247,0.26), transparent 55%), radial-gradient(1000px 800px at 100% 110%, rgba(147,51,234,0.18), transparent 55%)",
+    bright: false,
+  },
+  "sunset-mesh": {
+    id: "sunset-mesh",
+    name: "Sunset Mesh",
+    css: "radial-gradient(1000px 700px at 10% 10%, rgba(251,146,60,0.28), transparent 55%), radial-gradient(1000px 700px at 90% 20%, rgba(236,72,153,0.2), transparent 55%), radial-gradient(1000px 900px at 50% 120%, rgba(76,29,149,0.25), transparent 60%)",
+    bright: false,
+  },
+  "lava-flow": {
+    id: "lava-flow",
+    name: "Lava Flow",
+    css: "linear-gradient(160deg, rgba(239,68,68,0.18), rgba(245,158,11,0.16) 55%, rgba(120,53,15,0.22))",
+    bright: false,
+  },
+};
+
+export function getBackgroundPreset(id: string): BackgroundPreset {
+  return BACKGROUND_PRESETS[id as BackgroundPresetId] ?? BACKGROUND_PRESETS.none;
+}
+
 /** Every CSS custom property the engine is able to override. */
 export interface ThemeTokens {
   bg950: string;
