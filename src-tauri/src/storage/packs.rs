@@ -184,6 +184,16 @@ pub fn install_original(
 
     let result = (|| -> CmdResult<ImportOutcome> {
         fs::create_dir_all(&cursors_dir).map_err(AppError::from)?;
+
+        // Normalize the incoming slot keys to their canonical casing. The
+        // frontend sends lowercase keys ("arrow", "wait", "hand") but SLOTS is
+        // PascalCase; without this the lookup below silently skips every slot
+        // and produces an empty pack.
+        let files: HashMap<&'static str, &Vec<u8>> = files
+            .iter()
+            .filter_map(|(slot, bytes)| canonical_slot(slot).map(|s| (s, bytes)))
+            .collect();
+
         let mut scheme_entries = Vec::new();
         for slot in SLOTS {
             let Some(bytes) = files.get(*slot) else {
@@ -353,6 +363,13 @@ fn commit_pack(
         }
 
         let mapped_slots = scheme_entries.len();
+
+        if mapped_slots == 0 && matches!(source, PackSource::Archive(_)) {
+            return Err(AppError::new(
+                AppErrorCode::ImportFailed,
+                "No supported cursor slots were found in this cursor pack.",
+            ));
+        }
 
         let pack = CursorPack {
             id: id.clone(),
@@ -722,3 +739,133 @@ fn clean_pack_name(raw: &str) -> String {
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+
+    use zip::write::SimpleFileOptions;
+    use zip::{CompressionMethod, ZipWriter};
+
+    use super::*;
+
+    /// Minimal ICONDIR payload: reserved `00 00`, type `02` = cursor.
+    fn cur_bytes() -> Vec<u8> {
+        let mut b = vec![0u8; 40];
+        b[2] = 2;
+        b[3] = 1;
+        b
+    }
+
+    fn temp_store(tag: &str) -> Store {
+        let dir = std::env::temp_dir().join(format!("cursorx-{tag}-{}", Uuid::new_v4()));
+        let _ = fs::remove_dir_all(&dir);
+        Store::open(dir).unwrap()
+    }
+
+    fn write_zip(path: &Path, files: &[(&str, &[u8])]) {
+        let mut writer = ZipWriter::new(fs::File::create(path).unwrap());
+        for (name, data) in files {
+            writer
+                .start_file(
+                    *name,
+                    SimpleFileOptions::default()
+                        .compression_method(CompressionMethod::Deflated),
+                )
+                .unwrap();
+            writer.write_all(data).unwrap();
+        }
+        writer.finish().unwrap();
+    }
+
+    #[test]
+    fn flat_zip_maps_all_slots() {
+        let store = temp_store("flat");
+        let zip = store.root().join("flat.zip");
+        write_zip(
+            &zip,
+            &[
+                ("Arrow.cur", cur_bytes().as_slice()),
+                ("Hand.cur", cur_bytes().as_slice()),
+                ("Wait.cur", cur_bytes().as_slice()),
+            ],
+        );
+        let outcome = import_from_zip(&store, &zip).expect("flat ZIP imports");
+        assert_eq!(outcome.mapped_slots, 3);
+        assert_eq!(outcome.files_found, 3);
+        assert_eq!(outcome.pack.scheme.entries.len(), 3);
+        assert_eq!(store.list_packs().len(), 1);
+    }
+
+    #[test]
+    fn nested_zip_maps_all_slots() {
+        let store = temp_store("nested");
+        let zip = store.root().join("nested.zip");
+        write_zip(
+            &zip,
+            &[
+                ("Anime Energy/Arrow.cur", cur_bytes().as_slice()),
+                ("Anime Energy/Hand.cur", cur_bytes().as_slice()),
+                ("Anime Energy/Wait.cur", cur_bytes().as_slice()),
+            ],
+        );
+        let outcome = import_from_zip(&store, &zip).expect("nested ZIP imports");
+        assert_eq!(outcome.mapped_slots, 3);
+        assert_eq!(outcome.pack.scheme.entries.len(), 3);
+    }
+
+    #[test]
+    fn recognizable_names_map_to_slots() {
+        let store = temp_store("recognizable");
+        let zip = store.root().join("recognizable.zip");
+        write_zip(
+            &zip,
+            &[
+                ("pointer.cur", cur_bytes().as_slice()),
+                ("text.cur", cur_bytes().as_slice()),
+                ("busy.cur", cur_bytes().as_slice()),
+            ],
+        );
+        let outcome = import_from_zip(&store, &zip).expect("keyword-mapped ZIP imports");
+        assert_eq!(outcome.mapped_slots, 3);
+    }
+
+    #[test]
+    fn unmappable_zip_is_rejected_and_cleaned_up() {
+        let store = temp_store("rejected");
+        let zip = store.root().join("rejected.zip");
+        write_zip(
+            &zip,
+            &[
+                ("a.cur", cur_bytes().as_slice()),
+                ("b.cur", cur_bytes().as_slice()),
+                ("c.cur", cur_bytes().as_slice()),
+            ],
+        );
+        let err = import_from_zip(&store, &zip).expect_err("unmappable ZIP is rejected");
+        assert_eq!(
+            err.message,
+            "No supported cursor slots were found in this cursor pack."
+        );
+        assert!(store.list_packs().is_empty());
+        let packs_dir = store.root().join("packs");
+        assert_eq!(fs::read_dir(&packs_dir).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn lowercase_names_still_map() {
+        let store = temp_store("lowercase");
+        let zip = store.root().join("lowercase.zip");
+        write_zip(
+            &zip,
+            &[
+                ("arrow.cur", cur_bytes().as_slice()),
+                ("hand.cur", cur_bytes().as_slice()),
+                ("wait.cur", cur_bytes().as_slice()),
+            ],
+        );
+        let outcome = import_from_zip(&store, &zip).expect("lowercase ZIP imports");
+        assert_eq!(outcome.mapped_slots, 3);
+    }
+}
+

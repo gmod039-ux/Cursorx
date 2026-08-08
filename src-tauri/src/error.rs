@@ -31,6 +31,14 @@ impl AppError {
         self
     }
 
+    /// Attaches a detail only when one is present (e.g. a non-zero Win32 error
+    /// code), so callers never surface a misleading "error 0".
+    #[allow(dead_code)] // used only by the Windows platform provider
+    pub fn with_opt_detail(mut self, detail: Option<String>) -> Self {
+        self.detail = detail;
+        self
+    }
+
     pub fn with_hint(mut self, hint: impl Into<String>) -> Self {
         self.hint = Some(hint.into());
         self

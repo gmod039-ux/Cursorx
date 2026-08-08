@@ -60,6 +60,8 @@ function PackCard({ pack }: { pack: CursorPack }) {
   const [favoriteBusy, setFavoriteBusy] = useState(false);
 
   const isActive = activePackId === pack.id;
+  const slotCount = pack.scheme.entries.length;
+  const hasUsableScheme = slotCount > 0;
 
   async function handleApply() {
     setApplying(true);
@@ -133,8 +135,10 @@ function PackCard({ pack }: { pack: CursorPack }) {
               >
                 <Star className={cn("size-4", pack.favorite && "fill-current")} />
               </button>
-              <Badge variant="accent">
-                {pack.scheme.entries.length} slot{pack.scheme.entries.length === 1 ? "" : "s"}
+              <Badge variant={hasUsableScheme ? "accent" : "danger"}>
+                {hasUsableScheme
+                  ? `${slotCount} slot${slotCount === 1 ? "" : "s"}`
+                  : "0 valid slots"}
               </Badge>
             </div>
           </div>
@@ -173,6 +177,15 @@ function PackCard({ pack }: { pack: CursorPack }) {
             </div>
           )}
 
+          {!hasUsableScheme && (
+            <div className="flex items-start gap-2 rounded-lg border border-warning/25 bg-warning/10 p-3">
+              <span className="text-[12px] leading-relaxed text-warning">
+                This pack contains no usable cursor files. Re-import it or reinstall it from CursorX
+                Originals.
+              </span>
+            </div>
+          )}
+
           <div className="mt-auto flex items-center justify-between gap-3 border-t border-border-subtle pt-4">
             <Button
               variant="ghost"
@@ -197,9 +210,13 @@ function PackCard({ pack }: { pack: CursorPack }) {
                 size="sm"
                 className="gap-1.5"
                 onClick={() => void handleApply()}
-                disabled={applying || !supportsApply}
+                disabled={applying || !supportsApply || !hasUsableScheme}
                 title={
-                  supportsApply ? undefined : "This platform cannot replace the system cursor"
+                  !hasUsableScheme
+                    ? "This pack contains no cursor files to apply"
+                    : supportsApply
+                      ? undefined
+                      : "This platform cannot replace the system cursor"
                 }
               >
                 {applying ? <Spinner /> : <Play className="size-4" />}

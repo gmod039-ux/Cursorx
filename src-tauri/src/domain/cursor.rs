@@ -97,3 +97,77 @@ pub struct ApplyReport {
     /// The scheme that was applied (files resolved to absolute paths).
     pub scheme: CursorScheme,
 }
+
+/// Content-based recognition of Windows cursor payloads.
+///
+/// - `.cur` / `.ico` start with an `ICONDIR` header: reserved `00 00`,
+///   type `01` = icon or `02` = cursor.
+/// - `.ani` is a `RIFF` container whose form type is `ACON`.
+///
+/// Consumed by the Windows provider (`#[cfg(windows)]`), hence unused on
+/// other platforms.
+#[allow(dead_code)]
+pub(crate) fn is_cursor_payload(bytes: &[u8]) -> bool {
+    if bytes.len() < 12 {
+        return false;
+    }
+    if bytes[0] == 0 && bytes[1] == 0 && (bytes[2] == 1 || bytes[2] == 2) {
+        return true;
+    }
+    is_animated_cursor(bytes)
+}
+
+/// Content-based detection of an animated (`.ani`) cursor.
+///
+/// An `.ani` is a `RIFF` container with the `ACON` form type (bytes 8..12).
+/// This is platform-independent so the storage and platform layers share one
+/// source of truth.
+///
+/// Consumed by the Windows provider (`#[cfg(windows)]`), hence unused on
+/// other platforms.
+#[allow(dead_code)]
+pub(crate) fn is_animated_cursor(bytes: &[u8]) -> bool {
+    bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"ACON"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_animated_cursor, is_cursor_payload};
+
+    #[test]
+    fn cur_payload_is_recognized() {
+        let mut b = vec![0u8; 12];
+        b[2] = 2; // ICONDIR type = cursor
+        assert!(is_cursor_payload(&b));
+        assert!(!is_animated_cursor(&b));
+    }
+
+    #[test]
+    fn ico_payload_is_recognized() {
+        let mut b = vec![0u8; 12];
+        b[2] = 1; // ICONDIR type = icon
+        assert!(is_cursor_payload(&b));
+    }
+
+    #[test]
+    fn ani_payload_is_recognized_and_animated() {
+        let b = b"RIFF\x0c\x00\x00\x00ACONfoobar";
+        assert!(is_cursor_payload(b));
+        assert!(is_animated_cursor(b));
+    }
+
+    #[test]
+    fn ani_requires_full_acon_marker() {
+        assert!(!is_animated_cursor(b"RIFF\x0c\x00\x00\x00ACOFfoobar"));
+        assert!(!is_animated_cursor(b"RIFF\x0c\x00\x00\x00ACO"));
+        assert!(!is_animated_cursor(b""));
+        assert!(!is_animated_cursor(b"RIFF"));
+    }
+
+    #[test]
+    fn garbage_is_rejected() {
+        assert!(!is_cursor_payload(b"not a cursor at all"));
+        assert!(!is_animated_cursor(b"not a cursor at all"));
+    }
+}
+

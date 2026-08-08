@@ -8,7 +8,7 @@ use tauri::State;
 use crate::domain::backup::BackupRecord;
 use crate::domain::cursor::{ApplyReport, CursorScheme};
 use crate::domain::pack::PackId;
-use crate::error::{not_found_err, CmdResult};
+use crate::error::{not_found_err, AppError, AppErrorCode, CmdResult};
 use crate::platform;
 use crate::storage::{backups, Store};
 
@@ -30,6 +30,19 @@ pub(crate) fn apply_pack_by_id(store: &Store, id: &str) -> CmdResult<ApplyReport
         .get_pack(&pack_id)
         .ok_or_else(|| not_found_err("cursor pack not found"))?;
     let resolved = crate::storage::packs::resolve_scheme(store, &pack);
+    // A scheme that resolves to zero cursor files must never reach the native
+    // apply path: applying it would blank every cursor slot and then the shell
+    // reload would fail with a confusing "Windows error 0". Fail early with a
+    // useful message instead.
+    if resolved.entries.iter().all(|e| e.file.is_none()) {
+        return Err(
+            AppError::new(
+                AppErrorCode::ApplyFailed,
+                "Cursor scheme is incomplete or contains no valid cursor files.",
+            )
+            .with_hint("Re-import the pack or reinstall it from CursorX Originals."),
+        );
+    }
     let report = apply_with_backup(store, resolved, "apply pack", Some(pack_id.0.clone()))?;
 
     // Record usage so the UI can surface "recently used" packs.

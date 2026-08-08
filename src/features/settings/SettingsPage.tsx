@@ -416,15 +416,15 @@ export function SettingsPage() {
                 <span className="text-[12px] leading-relaxed text-fg-400">
                   {guidance.message}
                 </span>
-                {guidance.steps.length > 0 && (
-                  <ol className="flex flex-col gap-0.5 pt-1 text-[12px] text-fg-500">
-                    {guidance.steps.map((step, i) => (
+                {guidance.steps?.length > 0 && (
+                    <ul className="mt-2 list-disc space-y-1 pl-4 text-[12px] text-fg-300">
+                    {guidance.steps?.map((step, i) => (
                       <li key={i} className="flex gap-1.5">
                         <span className="shrink-0 text-accent-300">{i + 1}.</span>
                         <span>{step}</span>
                       </li>
                     ))}
-                  </ol>
+                  </ul>
                 )}
                 {guidance.actionLabel && (
                   <Button

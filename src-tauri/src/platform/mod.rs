@@ -124,8 +124,8 @@ pub struct PlatformInfo {
 pub struct PlatformGuidance {
     pub title: String,
     pub message: String,
-    /// Ordered, human steps the user can take.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    /// Ordered, human steps the user can take. Always serialized as a list so
+    /// the frontend can read `steps.length` unconditionally.
     pub steps: Vec<String>,
     /// Optional label for a shortcut button the UI can render.
     #[serde(skip_serializing_if = "Option::is_none")]

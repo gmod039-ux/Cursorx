@@ -103,6 +103,10 @@ export function CaseOpenDialog({
 }) {
   const def = getCase(caseId);
   const finishOpen = useGameStore((s) => s.finishOpen);
+  const finishOpenRef = useRef(finishOpen);
+  useEffect(() => {
+    finishOpenRef.current = finishOpen;
+  }, [finishOpen]);
   const equip = useGameStore((s) => s.equip);
   const ownedCount = useGameStore((s) => s.owned.length);
   const setView = useNavigationStore((s) => s.setView);
@@ -260,6 +264,10 @@ export function CaseOpenDialog({
     () => () => {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
       if (doneTimerRef.current !== null) window.clearTimeout(doneTimerRef.current);
+      // If the dialog unmounts before landing (e.g. the user navigates away
+      // mid-spin), the payment or free case was already consumed in startOpen —
+      // settle the reward so it isn't silently lost.
+      if (!landedRef.current) finishOpenRef.current();
     },
     [],
   );

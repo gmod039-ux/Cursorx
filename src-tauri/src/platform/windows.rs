@@ -20,7 +20,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use winreg::enums::{HKEY_CURRENT_USER, KEY_ALL_ACCESS, KEY_READ};
 use winreg::RegKey;
 
-use crate::domain::cursor::{CursorScheme, CursorSchemeEntry, CursorSlotId, PlatformCapabilities};
+use crate::domain::cursor::{
+    is_animated_cursor, is_cursor_payload, CursorScheme, CursorSchemeEntry, CursorSlotId,
+    PlatformCapabilities,
+};
 use crate::error::{AppError, AppErrorCode, CmdResult};
 use crate::platform::provider::CursorProvider;
 
@@ -118,23 +121,46 @@ fn broadcast_scheme_change() -> CmdResult<()> {
     if ok {
         Ok(())
     } else {
+        // `SystemParametersInfoW` reports success through its BOOL return
+        // value. `GetLastError()` is meaningful on failure but can legitimately
+        // be 0, so never surface a misleading "Windows error 0".
         Err(AppError::new(
             AppErrorCode::ApplyFailed,
-            "the shell failed to reload the cursor scheme",
+            "Windows failed to reload the cursor scheme.",
         )
-        .with_detail(format!("Windows error {}", last_os_error()))
+        .with_opt_detail(win_error_detail())
         .with_hint("Try applying again — if it keeps failing, restart Explorer or sign out and back in."))
     }
 }
 
-/// Returns the last Windows error code as text, for diagnostics.
-fn last_os_error() -> u32 {
-    unsafe { GetLastError() }
+/// Returns a Windows-error detail string, or `None` when `GetLastError()` is
+/// 0 (many Win32 calls fail via their return value without setting a code).
+fn win_error_detail() -> Option<String> {
+    let code = unsafe { GetLastError() };
+    (code != 0).then(|| format!("Windows error {code}"))
 }
 
-/// Validates that `path` exists and is a recognized cursor file so the
-/// registry is never pointed at a broken payload.
-fn validate_cursor_file(path: &Path) -> CmdResult<()> {
+/// Applies a single animated (`.ani`) slot through the registry + scheme
+/// reload — the only Windows path that preserves cursor animation
+/// (`SetSystemCursor` would collapse it to a static first frame).
+fn apply_slot_animated(slot: &str, file: &Path) -> CmdResult<()> {
+    let key = open_cursors_subkey(KEY_ALL_ACCESS)?;
+    let value = file.to_string_lossy().into_owned();
+    key.set_value(slot, &value).map_err(|e| {
+        AppError::new(
+            AppErrorCode::ApplyFailed,
+            format!("failed to write animated cursor slot '{slot}'"),
+        )
+        .with_detail(e.to_string())
+        .with_hint("Check that your user profile allows writing to the Windows cursors registry.")
+    })?;
+    broadcast_scheme_change()
+}
+
+/// Reads `path` into memory, mapping missing/unreadable files to a clear
+/// `InvalidCursorFile` error so the registry is never pointed at a broken
+/// payload.
+fn read_cursor_bytes(path: &Path) -> CmdResult<Vec<u8>> {
     if !path.exists() {
         return Err(AppError::new(
             AppErrorCode::InvalidCursorFile,
@@ -142,19 +168,26 @@ fn validate_cursor_file(path: &Path) -> CmdResult<()> {
         )
         .with_hint("Re-import the pack or reinstall it from CursorX Originals."));
     }
-    let Ok(bytes) = std::fs::read(path) else {
-        return Err(AppError::new(
+    std::fs::read(path).map_err(|_| {
+        AppError::new(
             AppErrorCode::InvalidCursorFile,
             format!("could not read cursor file: {}", path.display()),
         )
-        .with_hint("The file may be locked by another application."));
-    };
-    if !is_cursor_payload(&bytes) {
+        .with_hint("The file may be locked by another application.")
+    })
+}
+
+/// Validates already-read cursor bytes, so a broken payload is rejected with
+/// a clear message before anything is written to the system.
+fn validate_cursor_bytes(path: &Path, bytes: &[u8]) -> CmdResult<()> {
+    if !is_cursor_payload(bytes) {
         return Err(AppError::new(
             AppErrorCode::InvalidCursorFile,
             format!(
                 "'{}' is not a recognized .cur, .ani, or .ico cursor file",
-                path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+                path.file_name()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_default()
             ),
         )
         .with_hint("Re-import the pack from a valid source, or install it from CursorX Originals."));
@@ -162,15 +195,11 @@ fn validate_cursor_file(path: &Path) -> CmdResult<()> {
     Ok(())
 }
 
-/// Signature check for `.cur`/`.ico` (ICONDIR) and `.ani` (RIFF/ACON) files.
-fn is_cursor_payload(bytes: &[u8]) -> bool {
-    if bytes.len() < 12 {
-        return false;
-    }
-    if bytes[0] == 0 && bytes[1] == 0 && (bytes[2] == 1 || bytes[2] == 2) {
-        return true;
-    }
-    bytes.starts_with(b"RIFF") && &bytes[8..12] == b"ACON"
+/// Validates that `path` exists and is a recognized cursor file so the
+/// registry is never pointed at a broken payload.
+fn validate_cursor_file(path: &Path) -> CmdResult<()> {
+    let bytes = read_cursor_bytes(path)?;
+    validate_cursor_bytes(path, &bytes)
 }
 
 /// Windows implementation of [`CursorProvider`].
@@ -195,7 +224,22 @@ impl CursorProvider for WindowsProvider {
     }
 
     fn apply_slot(&self, slot: &str, file: &Path) -> CmdResult<()> {
-        validate_cursor_file(file)?;
+        let bytes = read_cursor_bytes(file)?;
+        validate_cursor_bytes(file, &bytes)?;
+
+        // `SetSystemCursor` cannot animate: it replaces the system cursor
+        // object with a single static frame of an `.ani` file (the animation
+        // is never carried over), and the change does not survive the loaded
+        // handle. The only mechanism that keeps an animated cursor playing
+        // system-wide — and persisting after this process exits — is pointing
+        // `HKCU\Control Panel\Cursors\<slot>` at the file and reloading the
+        // scheme via `SystemParametersInfo(SPI_SETCURSORS)`. Route animated
+        // payloads through that path; keep `SetSystemCursor` for static
+        // `.cur`/`.ico` previews.
+        if is_animated_cursor(&bytes) {
+            return apply_slot_animated(slot, file);
+        }
+
         let id = system_cursor_id(slot).ok_or_else(|| {
             AppError::new(
                 AppErrorCode::UnsupportedPlatform,
@@ -209,7 +253,7 @@ impl CursorProvider for WindowsProvider {
                 AppErrorCode::InvalidCursorFile,
                 format!("failed to load cursor file '{}'", file.display()),
             )
-            .with_detail(format!("Windows error {}", last_os_error()))
+            .with_opt_detail(win_error_detail())
             .with_hint("The file may be corrupt or use an unsupported format. Try a .cur or .ani file."));
         }
         let applied = unsafe { SetSystemCursor(handle, id) != 0 };
@@ -220,7 +264,7 @@ impl CursorProvider for WindowsProvider {
                 AppErrorCode::ApplyFailed,
                 format!("failed to apply cursor slot '{slot}'"),
             )
-            .with_detail(format!("Windows error {}", last_os_error()))
+            .with_opt_detail(win_error_detail())
             .with_hint("Make sure you are signed in with write access to your user profile."))
         }
     }
