@@ -1,8 +1,10 @@
 mod autostart;
+mod auth;
 mod commands;
 mod domain;
 mod error;
 mod platform;
+mod profile;
 mod storage;
 mod tray;
 
@@ -34,6 +36,27 @@ pub fn run() {
                 store.root().display()
             );
             app.manage(store.clone());
+
+            // Restore the persisted session's account scope so all user data
+            // starts scoped to the right account (the guest root when signed
+            // out). This runs synchronously before any command can fire, so
+            // the UI never reads the wrong account's data after a restart.
+            let auth_store = auth::AuthStore::new(store.root());
+            match auth_store.load() {
+                Ok(Some(profile)) => match store.set_active_account(&profile.id) {
+                    Ok(()) => eprintln!(
+                        "[cursorx] storage: restored account scope for {}",
+                        profile.email
+                    ),
+                    Err(err) => eprintln!(
+                        "[cursorx] storage: failed to restore account scope: {err:?}"
+                    ),
+                },
+                Ok(None) => {}
+                Err(err) => eprintln!(
+                    "[cursorx] storage: could not restore the sign-in session: {err:?}"
+                ),
+            }
 
             // The tray is the anchor of the background-mode lifecycle and is
             // always present while CursorX runs.
@@ -72,6 +95,11 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::auth::sign_in_with_google,
+            commands::auth::sign_out,
+            commands::auth::get_session,
+            commands::auth::update_profile_name,
+            commands::auth::update_profile_avatar,
             commands::platform::get_platform_info,
             commands::platform::get_platform_capabilities,
             commands::cursors::read_current_scheme,

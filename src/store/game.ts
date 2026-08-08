@@ -19,10 +19,19 @@ import {
 } from "@/game/shop";
 import { ACHIEVEMENTS } from "@/game/achievements";
 import { sfx, unlockAudio } from "@/game/sounds";
+import { accountScopeKey } from "@/store/profile";
 
-const STORAGE_KEY = "cursorx:game:v1";
 const DAY_MS = 86_400_000;
 const COMBO_WINDOW = 3000;
+
+/**
+ * The save slot is scoped to the active account so each signed-in Google
+ * account (and the guest) keeps its own Arcade progress. Switching accounts
+ * re-hydrates from the new slot.
+ */
+function storageKey(): string {
+  return `cursorx:game:v1:${accountScopeKey()}`;
+}
 
 /** 30-day daily reward calendar. Cycles after day 30. */
 const DAILY_REWARDS: DailyReward[] = [
@@ -119,7 +128,7 @@ const DEFAULT_SAVE: SaveData = {
 
 function readSave(): SaveData {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(storageKey());
     if (!raw) return structuredClone(DEFAULT_SAVE);
     const parsed = JSON.parse(raw) as Partial<SaveData>;
     return {
@@ -139,7 +148,7 @@ function readSave(): SaveData {
 
 function persist(data: SaveData): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    localStorage.setItem(storageKey(), JSON.stringify(data));
   } catch {
     /* storage may be unavailable — the in-memory game still works */
   }
@@ -262,8 +271,11 @@ export const useGameStore = create<GameStore>((set, get) => {
 
   hydrate: () => {
     const data = readSave();
+    // Dropping in-flight accumulators prevents minutes/coins earned on the
+    // previous account from leaking into the freshly loaded save slot.
     partialMinuteMs = (data.stats.partialMinute ?? 0) * 1000;
     pendingAutoCoins = data.stats.pendingAutoCoins ?? 0;
+    pendingMinutes = 0;
     set({ ...data, hydrated: true });
   },
 

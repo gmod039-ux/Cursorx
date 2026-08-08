@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use windows_sys::Win32::Foundation::GetLastError;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     LoadCursorFromFileW, SetSystemCursor, SystemParametersInfoW, SPIF_SENDCHANGE,
-    SPIF_UPDATEINIFILE, SPI_SETCURSORS,
+    SPI_SETCURSORS,
 };
 use winreg::enums::{HKEY_CURRENT_USER, KEY_ALL_ACCESS, KEY_READ};
 use winreg::RegKey;
@@ -109,28 +109,39 @@ fn read_slot(key: &RegKey, name: &str) -> Option<PathBuf> {
 }
 
 /// Asks the shell to reload the current cursor scheme from the registry.
+///
+/// Only `SPIF_SENDCHANGE` is passed — never `SPIF_UPDATEINIFILE`. The scheme
+/// is written directly to `HKCU\Control Panel\Cursors` (which *is* the user
+/// profile), so `SPIF_UPDATEINIFILE` would only re-save the same values
+/// through a second, unnecessary path. On several Windows builds that flag
+/// makes `SystemParametersInfo` return `FALSE` with `GetLastError() == 0`
+/// even though the cursors were applied — which is exactly the false
+/// "Could not apply … / Windows failed to reload the cursor scheme" error.
+/// The bare reload succeeds and picks up the (animated) cursors immediately,
+/// matching how PowerToys applies cursor changes.
 fn broadcast_scheme_change() -> CmdResult<()> {
-    let ok = unsafe {
-        SystemParametersInfoW(
-            SPI_SETCURSORS,
-            0,
-            std::ptr::null_mut(),
-            SPIF_UPDATEINIFILE | SPIF_SENDCHANGE,
-        ) != 0
+    let reloaded = unsafe {
+        SystemParametersInfoW(SPI_SETCURSORS, 0, std::ptr::null_mut(), SPIF_SENDCHANGE) != 0
     };
-    if ok {
-        Ok(())
-    } else {
-        // `SystemParametersInfoW` reports success through its BOOL return
-        // value. `GetLastError()` is meaningful on failure but can legitimately
-        // be 0, so never surface a misleading "Windows error 0".
-        Err(AppError::new(
-            AppErrorCode::ApplyFailed,
-            "Windows failed to reload the cursor scheme.",
-        )
-        .with_opt_detail(win_error_detail())
-        .with_hint("Try applying again — if it keeps failing, restart Explorer or sign out and back in."))
+    if reloaded {
+        return Ok(());
     }
+    // Fallback: retry without any persistence flag. Some Windows versions only
+    // accept the bare reload call; the registry already holds the new scheme.
+    let reloaded =
+        unsafe { SystemParametersInfoW(SPI_SETCURSORS, 0, std::ptr::null_mut(), 0) != 0 };
+    if reloaded {
+        return Ok(());
+    }
+    // `SystemParametersInfoW` reports success through its BOOL return value.
+    // `GetLastError()` is meaningful on failure but can legitimately be 0, so
+    // never surface a misleading "Windows error 0".
+    Err(AppError::new(
+        AppErrorCode::ApplyFailed,
+        "Windows failed to reload the cursor scheme.",
+    )
+    .with_opt_detail(win_error_detail())
+    .with_hint("Try applying again — if it keeps failing, restart Explorer or sign out and back in."))
 }
 
 /// Returns a Windows-error detail string, or `None` when `GetLastError()` is
@@ -199,7 +210,53 @@ fn validate_cursor_bytes(path: &Path, bytes: &[u8]) -> CmdResult<()> {
 /// registry is never pointed at a broken payload.
 fn validate_cursor_file(path: &Path) -> CmdResult<()> {
     let bytes = read_cursor_bytes(path)?;
-    validate_cursor_bytes(path, &bytes)
+    validate_cursor_bytes(path, &bytes)?;
+    // Header checks alone are not enough: a corrupt `.ani`/`.cur` that still
+    // starts with the right magic bytes would make the shell reload fail (and
+    // an `.ani` would never animate). Ask Windows to actually load the file so
+    // broken payloads are rejected before anything is written to the registry.
+    validate_cursor_loadable(path)
+}
+
+/// Verifies Windows can load `path` as a cursor via `LoadCursorFromFileW`,
+/// catching corrupt files that pass the magic-byte check but cannot be
+/// parsed (these are the payloads that make `SystemParametersInfo` reload
+/// fail silently and `.ani` files render as a static or missing cursor).
+///
+/// The returned handle is shared/system-managed (module-less), so it is not
+/// destroyed — the OS releases it when the process exits.
+fn validate_cursor_loadable(path: &Path) -> CmdResult<()> {
+    let wide = to_wide(path);
+    let handle = unsafe { LoadCursorFromFileW(wide.as_ptr()) };
+    if handle.is_null() {
+        return Err(AppError::new(
+            AppErrorCode::InvalidCursorFile,
+            format!("Windows could not load cursor file '{}'", path.display()),
+        )
+        .with_opt_detail(win_error_detail())
+        .with_hint("The file may be corrupt. Re-import the pack or reinstall it from CursorX Originals."));
+    }
+    Ok(())
+}
+
+/// Confirms every slot the scheme was written to actually holds the intended
+/// value. The registry is the source of truth for "applied": if the values
+/// match, the apply genuinely succeeded and the reload call below only makes
+/// it take effect immediately.
+fn verify_scheme_written(key: &RegKey, expected: &[(String, String)]) -> CmdResult<()> {
+    for (slot, want) in expected {
+        let got: Option<String> = key.get_value(slot).ok();
+        let got = got.unwrap_or_default();
+        if got != *want {
+            return Err(AppError::new(
+                AppErrorCode::ApplyFailed,
+                format!("cursor slot '{slot}' was not applied"),
+            )
+            .with_detail(format!("expected '{}', found '{}'", want, got))
+            .with_hint("Check that your user profile allows writing to the Windows cursors registry."));
+        }
+    }
+    Ok(())
 }
 
 /// Windows implementation of [`CursorProvider`].
@@ -276,6 +333,7 @@ impl CursorProvider for WindowsProvider {
         // scheme fall back to the system default (empty value). Referenced
         // files are validated up front so a broken pack fails with a clear
         // message before anything is written.
+        let mut expected: Vec<(String, String)> = Vec::with_capacity(SLOTS.len());
         for slot in SLOTS {
             let entry = scheme.entries.iter().find(|e| e.slot.0 == *slot);
             let value = match entry.and_then(|e| e.file.as_ref()) {
@@ -293,8 +351,13 @@ impl CursorProvider for WindowsProvider {
                 .with_detail(e.to_string())
                 .with_hint("Check that your user profile allows writing to the Windows cursors registry.")
             })?;
+            expected.push(((*slot).to_string(), value));
         }
 
+        // Only after the registry provably holds the new scheme do we treat
+        // the apply as successful; `broadcast_scheme_change` then just makes
+        // it visible (and animating) immediately.
+        verify_scheme_written(&key, &expected)?;
         broadcast_scheme_change()
     }
 

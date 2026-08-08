@@ -69,6 +69,23 @@ export interface PackOrigin {
   art: string;
 }
 
+/** The public identity of a signed-in Google account. */
+export interface GoogleProfile {
+  /** Google account id (`sub`) */
+  id: string;
+  /** effective display name (editable nickname, seeded from Google on first login) */
+  name: string;
+  email: string;
+  /** Google avatar URL, the fallback when no custom avatar is set */
+  picture?: string;
+  /** absolute path to the user's persisted custom avatar, when uploaded */
+  avatar?: string;
+  /** epoch ms when the account first signed in through this app */
+  createdAt: number;
+  /** epoch ms of the most recent successful sign-in */
+  lastSignedInAt: number;
+}
+
 /** Metadata the frontend sends when installing an original pack. */
 export interface OriginalMeta {
   slug: string;

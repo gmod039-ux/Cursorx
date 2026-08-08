@@ -9,6 +9,8 @@ import {
 import { CursorXLogo } from "@/components/CursorXLogo";
 import { Separator } from "@/components/ui/separator";
 import { Kbd } from "@/components/ui/kbd";
+import { useProfileStore } from "@/store/profile";
+import { convertFileSrc } from "@tauri-apps/api/core";
 
 const spring = { type: "spring", stiffness: 500, damping: 35 } as const;
 
@@ -106,9 +108,59 @@ export function Sidebar({ platformBadge }: SidebarProps) {
 
       {/* Footer / platform status */}
       <div className="flex flex-col gap-3 px-4 pb-4">
+        <AccountChip />
         <Separator />
         {platformBadge}
       </div>
     </aside>
+  );
+}
+
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}
+
+/** Compact account status that jumps to the Profile page. */
+function AccountChip() {
+  const profile = useProfileStore((s) => s.profile);
+  const setView = useNavigationStore((s) => s.setView);
+  const view = useNavigationStore((s) => s.view);
+
+  const label = profile ? profile.name : "Sign in";
+  const sublabel = profile ? profile.email : "Google account";
+  const initial = profile ? initials(profile.name) : "+";
+
+  return (
+    <button
+      onClick={() => setView("profile")}
+      className={cn(
+        "flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors",
+        view === "profile" ? "bg-surface-hover" : "hover:bg-surface-hover",
+      )}
+      title={profile ? `Signed in as ${profile.email}` : "Sign in with Google"}
+    >
+      <span className="relative flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-accent-500/20 text-[12px] font-semibold text-accent-300 ring-1 ring-inset ring-accent-500/30">
+        {profile?.avatar
+          ? (() => {
+              const src =
+                "__TAURI_INTERNALS__" in window
+                  ? convertFileSrc(profile.avatar as string)
+                  : profile.avatar;
+              return <img src={src} alt="" className="size-full object-cover" />;
+            })()
+          : profile?.picture ? (
+              <img src={profile.picture} alt="" className="size-full object-cover" />
+            ) : (
+              initial
+            )}
+      </span>
+      <span className="flex min-w-0 flex-col leading-tight">
+        <span className="truncate text-[12px] font-medium text-fg-200">{label}</span>
+        <span className="truncate text-[10px] text-fg-500">{sublabel}</span>
+      </span>
+    </button>
   );
 }

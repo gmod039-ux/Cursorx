@@ -18,13 +18,16 @@ use crate::error::{AppError, AppErrorCode, CmdResult};
 /// The store is cheap to construct, lives for the whole application lifetime
 /// as Tauri managed state, and is safe to share across command invocations
 /// (`&self` methods, internal `RwLock`s, no guard held across an await).
+///
+/// All user data is scoped to the *active user*: every document and payload
+/// directory resolves against the current scope directory, which is either
+/// the app data root (the guest, signed-out state) or
+/// `<root>/accounts/<id>` for a signed-in Google account. Switching accounts
+/// reloads the in-memory caches from the new scope so one user's data is never
+/// exposed to another.
 pub struct Store {
     root: PathBuf,
-    packs_dir: PathBuf,
-    backups_dir: PathBuf,
-    packs_index: PathBuf,
-    presets_file: PathBuf,
-    settings_file: PathBuf,
+    scope: RwLock<PathBuf>,
     packs: RwLock<Vec<CursorPack>>,
     presets: RwLock<Vec<CursorPreset>>,
     settings: RwLock<AppSettings>,
@@ -35,29 +38,21 @@ impl Store {
     ///
     /// Missing documents are initialized with their defaults; corrupt
     /// documents are quarantined (renamed with a `.corrupt-<ts>` suffix) so
-    /// the application always boots.
+    /// the application always boots. The store starts in the guest scope
+    /// (the root directory); call [`Store::set_active_account`] to scope it
+    /// to a signed-in account.
     pub fn open(root: PathBuf) -> CmdResult<Self> {
-        let packs_dir = root.join("packs");
-        let backups_dir = root.join("backups");
-        for dir in [&root, &packs_dir, &backups_dir] {
+        for dir in [&root, &root.join("packs"), &root.join("backups")] {
             fs::create_dir_all(dir).map_err(AppError::from)?;
         }
 
-        let packs_index = root.join("packs.json");
-        let presets_file = root.join("presets.json");
-        let settings_file = root.join("settings.json");
-
-        let packs = read_json_or_default::<Vec<CursorPack>>(&packs_index)?;
-        let presets = read_json_or_default::<Vec<CursorPreset>>(&presets_file)?;
-        let settings = read_settings(&settings_file)?;
+        let packs = read_json_or_default::<Vec<CursorPack>>(&root.join("packs.json"))?;
+        let presets = read_json_or_default::<Vec<CursorPreset>>(&root.join("presets.json"))?;
+        let settings = read_settings(&root.join("settings.json"))?;
 
         Ok(Self {
+            scope: RwLock::new(root.clone()),
             root,
-            packs_dir,
-            backups_dir,
-            packs_index,
-            presets_file,
-            settings_file,
             packs: RwLock::new(packs),
             presets: RwLock::new(presets),
             settings: RwLock::new(settings),
@@ -71,14 +66,62 @@ impl Store {
         &self.root
     }
 
+    /// Directory holding every per-account data scope.
+    pub fn accounts_dir(&self) -> PathBuf {
+        self.root.join("accounts")
+    }
+
+    /// Directory all user data currently resolves against (the guest root or
+    /// an account scope).
+    pub fn scope_dir(&self) -> PathBuf {
+        self.scope.read().expect("scope lock poisoned").clone()
+    }
+
+    /// The account id this store is currently scoped to, or `None` for the
+    /// guest (signed-out) scope.
+    pub fn active_account_id(&self) -> Option<String> {
+        let scope = self.scope_dir();
+        if scope == self.root {
+            return None;
+        }
+        scope.file_name().map(|s| s.to_string_lossy().into_owned())
+    }
+
     /// Directory for automatic scheme snapshots.
-    pub fn backups_dir(&self) -> &Path {
-        &self.backups_dir
+    pub fn backups_dir(&self) -> PathBuf {
+        self.scope_dir().join("backups")
     }
 
     /// Directory holding the cursor files of one pack.
     pub fn pack_dir(&self, id: &PackId) -> PathBuf {
-        self.packs_dir.join(&id.0)
+        self.scope_dir().join("packs").join(&id.0)
+    }
+
+    /// Scopes the store to the given Google account, creating its data
+    /// directory on first login and reloading all in-memory caches from it.
+    pub fn set_active_account(&self, account_id: &str) -> CmdResult<()> {
+        let dir = self.accounts_dir().join(sanitize_account_id(account_id));
+        self.set_scope(&dir)
+    }
+
+    /// Returns the store to the guest (signed-out) scope and reloads its data.
+    pub fn clear_active_account(&self) -> CmdResult<()> {
+        self.set_scope(&self.root)
+    }
+
+    /// Switches the active scope and reloads packs/presets/settings from it.
+    fn set_scope(&self, dir: &Path) -> CmdResult<()> {
+        fs::create_dir_all(dir).map_err(AppError::from)?;
+        fs::create_dir_all(dir.join("packs")).map_err(AppError::from)?;
+        fs::create_dir_all(dir.join("backups")).map_err(AppError::from)?;
+        let packs = read_json_or_default::<Vec<CursorPack>>(&dir.join("packs.json"))?;
+        let presets = read_json_or_default::<Vec<CursorPreset>>(&dir.join("presets.json"))?;
+        let settings = read_settings(&dir.join("settings.json"))?;
+        *self.scope.write().expect("scope lock poisoned") = dir.to_path_buf();
+        *self.packs.write().expect("packs lock poisoned") = packs;
+        *self.presets.write().expect("presets lock poisoned") = presets;
+        *self.settings.write().expect("settings lock poisoned") = settings;
+        Ok(())
     }
 
     /// Resolves a (possibly relative) pack file path against the pack's
@@ -140,7 +183,7 @@ impl Store {
 
     fn flush_packs(&self) -> CmdResult<()> {
         let packs = self.packs.read().expect("packs lock poisoned");
-        write_json_atomic(&self.packs_index, &*packs)
+        write_json_atomic(&self.scope_dir().join("packs.json"), &*packs)
     }
 
     // --- Presets -------------------------------------------------------
@@ -168,7 +211,7 @@ impl Store {
             }
         }
         let presets = self.presets.read().expect("presets lock poisoned");
-        write_json_atomic(&self.presets_file, &*presets)
+        write_json_atomic(&self.scope_dir().join("presets.json"), &*presets)
     }
 
     pub fn remove_preset(&self, id: &str) -> CmdResult<Option<CursorPreset>> {
@@ -180,7 +223,7 @@ impl Store {
                 .map(|i| presets.remove(i))
         };
         let presets = self.presets.read().expect("presets lock poisoned");
-        write_json_atomic(&self.presets_file, &*presets)?;
+        write_json_atomic(&self.scope_dir().join("presets.json"), &*presets)?;
         Ok(removed)
     }
 
@@ -195,7 +238,26 @@ impl Store {
 
     pub fn set_settings(&self, settings: &AppSettings) -> CmdResult<()> {
         *self.settings.write().expect("settings lock poisoned") = settings.clone();
-        write_json_atomic(&self.settings_file, settings)
+        write_json_atomic(&self.scope_dir().join("settings.json"), settings)
+    }
+}
+
+/// Normalizes a Google account id into a safe directory name.
+fn sanitize_account_id(id: &str) -> String {
+    let cleaned: String = id
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
+        "account".to_string()
+    } else {
+        cleaned
     }
 }
 

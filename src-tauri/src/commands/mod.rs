@@ -1,4 +1,5 @@
 pub mod apply;
+pub mod auth;
 pub mod cursors;
 pub mod diagnostics;
 pub mod originals;

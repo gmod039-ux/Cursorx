@@ -7,8 +7,11 @@ import { Toaster } from "@/components/Toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useAppStore, watchSystemTheme } from "@/store";
 import { useNavigationStore, type ViewId } from "@/store/navigation";
+import { useProfileStore } from "@/store/profile";
+import { useOriginalsStore } from "@/store/originals";
 import { useKeyboardShortcuts } from "@/lib/shortcuts";
 import { DashboardPage } from "@/features/dashboard/DashboardPage";
+import { ProfilePage } from "@/features/profile/ProfilePage";
 import { OriginalsPage } from "@/features/originals/OriginalsPage";
 import { PacksPage } from "@/features/packs/PacksPage";
 import { PreviewPage } from "@/features/preview/PreviewPage";
@@ -27,6 +30,7 @@ import { useGameStore } from "@/store/game";
 
 const PAGES: Record<string, React.ComponentType> = {
   dashboard: DashboardPage,
+  profile: ProfilePage,
   originals: OriginalsPage,
   packs: PacksPage,
   preview: PreviewPage,
@@ -85,6 +89,20 @@ export default function App() {
   useEffect(() => {
     void bootstrap();
   }, [bootstrap]);
+
+  // Whenever the active account changes (sign-in, sign-out, account switch),
+  // reload every account-scoped collection so the previous user's data never
+  // lingers and the new user's data appears immediately.
+  useEffect(() => {
+    const unsubscribe = useProfileStore.subscribe((state, prev) => {
+      if (state.profile?.id !== prev.profile?.id) {
+        void useAppStore.getState().reloadAccountData();
+        useGameStore.getState().hydrate();
+        useOriginalsStore.getState().reloadFavorites();
+      }
+    });
+    return unsubscribe;
+  }, []);
 
   useEffect(() => watchSystemTheme(), []);
 

@@ -8,6 +8,7 @@ import type {
   CursorPack,
   CursorPreset,
   Diagnostics,
+  GoogleProfile,
   ImportOutcome,
   OriginalMeta,
   PackPreview,
@@ -71,6 +72,42 @@ export async function invokeCommand<T>(command: string, args?: Record<string, un
 
 export function getPlatformInfo(): Promise<BridgeResult<PlatformInfo>> {
   return invokeCommand<PlatformInfo>("get_platform_info");
+}
+
+/* --- Google sign-in ------------------------------------------------ */
+
+/**
+ * Starts the real Google OAuth (PKCE) flow in the system browser. Resolves
+ * with the signed-in profile once the user completes the consent screen. The
+ * session (tokens + profile) is persisted by the Rust backend in the app data
+ * directory — never in webview localStorage.
+ */
+export function signInWithGoogle(): Promise<BridgeResult<GoogleProfile>> {
+  return invokeCommand<GoogleProfile>("sign_in_with_google");
+}
+
+/** Signs out by discarding the persisted session. */
+export function signOut(): Promise<BridgeResult<null>> {
+  return invokeCommand<null>("sign_out");
+}
+
+/** Restores the persisted session after an app restart, if any. */
+export function getSession(): Promise<BridgeResult<GoogleProfile | null>> {
+  return invokeCommand<GoogleProfile | null>("get_session");
+}
+
+/** Persists a new nickname for the active account and returns the profile. */
+export function updateProfileName(
+  name: string,
+): Promise<BridgeResult<GoogleProfile>> {
+  return invokeCommand<GoogleProfile>("update_profile_name", { name });
+}
+
+/** Persists a locally chosen image as the active account's avatar. */
+export function updateProfileAvatar(
+  path: string,
+): Promise<BridgeResult<GoogleProfile>> {
+  return invokeCommand<GoogleProfile>("update_profile_avatar", { path });
 }
 
 /* --- Storage ------------------------------------------------------- */

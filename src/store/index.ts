@@ -40,6 +40,7 @@ import type {
 } from "@/lib/types";
 import { DEFAULT_SETTINGS } from "@/lib/types";
 import { applyTheme, applyUIPreferences, type AccentId } from "@/lib/themes";
+import { useProfileStore } from "@/store/profile";
 
 interface AppState {
   /** loaded once at startup from the Rust backend */
@@ -100,6 +101,9 @@ interface AppState {
 
   /** hydrate all backend state at startup */
   bootstrap: () => Promise<void>;
+
+  /** re-fetch every backend-scoped collection for the active account */
+  reloadAccountData: () => Promise<void>;
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
@@ -295,6 +299,16 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
 
     await Promise.all([
+      get().refreshPacks(),
+      get().refreshPresets(),
+      get().refreshBackups(),
+      useProfileStore.getState().refresh(),
+    ]);
+  },
+
+  reloadAccountData: async () => {
+    await Promise.all([
+      get().refreshSettings(),
       get().refreshPacks(),
       get().refreshPresets(),
       get().refreshBackups(),

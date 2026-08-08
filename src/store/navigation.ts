@@ -13,10 +13,12 @@ import {
   MousePointerClick,
   PackageOpen,
   Library,
+  UserCircle,
 } from "lucide-react";
 
 export type ViewId =
   | "dashboard"
+  | "profile"
   | "originals"
   | "packs"
   | "preview"
@@ -41,6 +43,7 @@ export interface NavItem {
 
 export const NAV_ITEMS: NavItem[] = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, section: "core" },
+  { id: "profile", label: "Profile", icon: UserCircle, section: "core" },
   { id: "arcade", label: "Arcade", icon: Gamepad2, section: "game" },
   { id: "clicker", label: "Coin Clicker", icon: MousePointerClick, section: "game" },
   { id: "casestore", label: "Case Store", icon: PackageOpen, section: "game" },
