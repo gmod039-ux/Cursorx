@@ -1,20 +1,30 @@
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { PackageOpen, Clock3, Coins, Gift } from "lucide-react";
-import { CASES, oddsSummary } from "@/game/cases";
+import { PackageOpen, Clock3, Coins, Gift, MousePointer2, Frame as FrameIcon } from "lucide-react";
+import { CURSOR_CASES, FRAME_CASES, oddsSummary, rewardPreview, caseKindLabel } from "@/game/cases";
 import { gameRarityMeta } from "@/game/catalog";
 import { useGameStore } from "@/store/game";
 import { useToastStore } from "@/store/toast";
 import { CaseArt } from "@/components/game/CaseArt";
 import { RarityChip } from "@/components/game/RarityChip";
+import { CursorFx } from "@/components/game/CursorFx";
+import { ItemArt } from "@/game/art";
 import { CaseOpenDialog } from "@/components/game/CaseOpenDialog";
 import { cn } from "@/lib/utils";
-import type { CaseDef, GameCursor, PayMethod } from "@/game/types";
+import type { CaseDef, GameItem, PayMethod } from "@/game/types";
 
 function fmtPct(pct: number): string {
   if (pct === 0) return "0%";
   if (pct >= 1) return `${Number(pct.toFixed(1))}%`;
   return `${Number(pct.toFixed(4))}%`;
+}
+
+/** A single representative item shown in the "possible rewards" row. */
+function RewardThumb({ item }: { item: GameItem }) {
+  if (item.type === "cursor") {
+    return <CursorFx cursor={item} size={34} />;
+  }
+  return <ItemArt item={item} size={34} />;
 }
 
 function CaseCard({
@@ -31,6 +41,8 @@ function CaseCard({
   const minutes = useGameStore((s) => s.minutes);
   const coins = useGameStore((s) => s.coins);
   const odds = oddsSummary(def);
+  const preview = rewardPreview(def);
+  const isCursor = def.kind === "cursor";
 
   const cost = method === "minutes" ? def.priceMinutes : def.priceCoins;
   const balance = method === "minutes" ? minutes : coins;
@@ -60,8 +72,21 @@ function CaseCard({
         />
         <CaseArt def={def} size={150} floating className="relative z-10 drop-shadow-[0_18px_28px_rgba(0,0,0,0.5)] transition-transform duration-300 group-hover:scale-105" />
 
+        {/* case family badge */}
+        <span
+          className={cn(
+            "absolute left-3 top-3 flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide backdrop-blur-sm",
+            isCursor
+              ? "bg-sky-500/85 text-white"
+              : "bg-fuchsia-600/85 text-white",
+          )}
+        >
+          {isCursor ? <MousePointer2 className="size-3" /> : <FrameIcon className="size-3" />}
+          {caseKindLabel(def.kind)}
+        </span>
+
         {ownedFree > 0 && (
-          <span className="absolute left-3 top-3 flex items-center gap-1 rounded-full bg-emerald-500/90 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white backdrop-blur-sm">
+          <span className="absolute right-3 top-3 flex items-center gap-1 rounded-full bg-emerald-500/90 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white backdrop-blur-sm">
             <Gift className="size-3" /> ×{ownedFree} owned
           </span>
         )}
@@ -75,6 +100,26 @@ function CaseCard({
           </div>
         </div>
         <p className="text-[12px] leading-relaxed text-fg-500">{def.description}</p>
+
+        {/* Possible rewards preview */}
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-fg-500">
+            Possible rewards
+          </span>
+          <div className="flex items-center gap-1.5">
+            {preview.map((it) => (
+              <div
+                key={it.id}
+                className="flex items-center gap-1 rounded-lg border border-border-subtle bg-surface/40 px-1.5 py-1"
+                title={it.name}
+              >
+                <RewardThumb item={it} />
+                <span className="size-1.5 rounded-full" style={{ background: gameRarityMeta(it.rarity).glow[0] }} />
+              </div>
+            ))}
+            <span className="ml-1 text-[10px] text-fg-600">one per rarity</span>
+          </div>
+        </div>
 
         {/* Odds */}
         <div className="mt-auto flex flex-col gap-2">
@@ -142,7 +187,7 @@ export function StorePage() {
   const [method, setMethod] = useState<PayMethod>("minutes");
   const [opening, setOpening] = useState<{
     caseId: string;
-    winner: GameCursor;
+    winner: GameItem;
     usedFreeCase: boolean;
   } | null>(null);
   const inventory = useGameStore((s) => s.inventory);
@@ -170,8 +215,9 @@ export function StorePage() {
             <RarityChip rarity="limited" />
           </div>
           <p className="max-w-prose text-[13px] leading-relaxed text-fg-400">
-            Three crates, three fortunes. Pay with Minutes or Coins — the odds are
-            printed right on the box. Limited drops only come from the Legendary Case.
+            Six crates, two fortunes. Cursor Cases drop only cursors, Frame Cases
+            drop only profile frames — the odds are printed right on the box. Limited
+            drops only come from the Legendary cases.
           </p>
         </div>
 
@@ -199,16 +245,62 @@ export function StorePage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-        {CASES.map((def) => (
-          <CaseCard
-            key={def.id}
-            def={def}
-            method={method}
-            ownedFree={inventory[def.id] ?? 0}
-            onOpen={() => handleOpen(def)}
-          />
-        ))}
+      <div className="flex flex-col gap-8">
+        {/* Cursor Cases */}
+        <section aria-label="Cursor Cases" className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex size-9 items-center justify-center rounded-xl border border-sky-400/25 bg-sky-500/10">
+              <MousePointer2 className="size-4 text-sky-300" />
+            </div>
+            <div className="flex flex-col">
+              <h2 className="text-[15px] font-semibold tracking-tight text-fg-100">
+                Cursor Cases
+              </h2>
+              <p className="text-[12px] text-fg-500">
+                Cursor rewards only — profile frames never drop here.
+              </p>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+            {CURSOR_CASES.map((def) => (
+              <CaseCard
+                key={def.id}
+                def={def}
+                method={method}
+                ownedFree={inventory[def.id] ?? 0}
+                onOpen={() => handleOpen(def)}
+              />
+            ))}
+          </div>
+        </section>
+
+        {/* Frame Cases */}
+        <section aria-label="Frame Cases" className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex size-9 items-center justify-center rounded-xl border border-fuchsia-400/25 bg-fuchsia-500/10">
+              <FrameIcon className="size-4 text-fuchsia-300" />
+            </div>
+            <div className="flex flex-col">
+              <h2 className="text-[15px] font-semibold tracking-tight text-fg-100">
+                Frame Cases
+              </h2>
+              <p className="text-[12px] text-fg-500">
+                Profile frame rewards only — cursors never drop here.
+              </p>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+            {FRAME_CASES.map((def) => (
+              <CaseCard
+                key={def.id}
+                def={def}
+                method={method}
+                ownedFree={inventory[def.id] ?? 0}
+                onOpen={() => handleOpen(def)}
+              />
+            ))}
+          </div>
+        </section>
       </div>
 
       <p className="text-[11px] text-fg-600">

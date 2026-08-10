@@ -22,6 +22,7 @@ import { AboutPage } from "@/features/about/AboutPage";
 import { ArcadePage } from "@/features/arcade/ArcadePage";
 import { ClickerPage } from "@/features/clicker/ClickerPage";
 import { StorePage } from "@/features/store/StorePage";
+import { ShopPage } from "@/features/shop/ShopPage";
 import { CollectionPage } from "@/features/collection/CollectionPage";
 import { Hud } from "@/components/game/Hud";
 import { EquippedCursorEffect } from "@/components/game/EquippedCursorEffect";
@@ -43,6 +44,7 @@ const PAGES: Record<string, React.ComponentType> = {
   arcade: ArcadePage,
   clicker: ClickerPage,
   casestore: StorePage,
+  shop: ShopPage,
   collection: CollectionPage,
 };
 

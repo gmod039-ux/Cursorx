@@ -1,29 +1,39 @@
 import { motion } from "framer-motion";
 import { Check, Lock, Layers } from "lucide-react";
-import { GameCursorArt } from "@/game/art";
+import { ItemArt } from "@/game/art";
+import { CursorFx } from "@/components/game/CursorFx";
 import { RarityChip } from "@/components/game/RarityChip";
 import { cn, formatDate } from "@/lib/utils";
-import type { GameCursor, OwnedCursor } from "@/game/types";
+import type { GameItem, OwnedItem } from "@/game/types";
+
+/** Art slot: renders the rarity animation for cursors, the plain PNG for frames. */
+function CardArt({ item, size, className }: { item: GameItem; size: number; className?: string }) {
+  if (item.type === "cursor") {
+    return <CursorFx cursor={item} size={size} className={className} />;
+  }
+  return <ItemArt item={item} size={size} className={className} />;
+}
 
 /**
- * Collection card for a single game cursor. Owned cards show obtained date,
- * duplicates and an Equip action; locked cards render a silhouette.
+ * Collection card for a single game item (cursor or profile frame). Owned
+ * cards show obtained date, duplicates, item type and an Equip action; locked
+ * cards render a silhouette.
  */
-export function CursorCard({
-  cursor,
+export function ItemCard({
+  item,
   owned,
   equipped,
   onEquip,
   onClick,
 }: {
-  cursor: GameCursor;
-  owned?: OwnedCursor;
+  item: GameItem;
+  owned?: OwnedItem;
   equipped?: boolean;
   onEquip?: (id: string) => void;
-  onClick?: (cursor: GameCursor) => void;
+  onClick?: (item: GameItem) => void;
 }) {
   const isOwned = Boolean(owned);
-  const rarity = cursor.rarity;
+  const rarity = item.rarity;
 
   return (
     <motion.div
@@ -41,40 +51,50 @@ export function CursorCard({
     >
       {/* Art stage */}
       <button
-        onClick={() => isOwned && onClick?.(cursor)}
+        onClick={() => isOwned && onClick?.(item)}
         className={cn(
           "relative flex h-36 w-full items-center justify-center overflow-hidden p-4",
           !isOwned && "cursor-not-allowed",
         )}
         style={{
-          background: `radial-gradient(120% 120% at 50% 0%, ${cursor.palette.from} 0%, ${cursor.palette.to} 100%)`,
+          background: `radial-gradient(120% 120% at 50% 0%, ${item.palette.from} 0%, ${item.palette.to} 100%)`,
         }}
       >
         <div
           aria-hidden
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background: `radial-gradient(120% 120% at 50% 0%, ${item.palette.from} 0%, ${item.palette.to} 100%)`,
+          }}
+        />
+        <CardArt
+          item={item}
+          size={76}
+          className={cn(
+            "relative z-10",
+            isOwned && "transition-transform duration-300 group-hover:scale-105",
+            !isOwned && "blur-[1.5px] saturate-75",
+          )}
+        />
+        <div
+          aria-hidden
           className="pointer-events-none absolute inset-0 opacity-50"
           style={{
-            background: `radial-gradient(60% 60% at 50% 100%, color-mix(in srgb, ${cursor.palette.glow} 45%, transparent) 0%, transparent 70%)`,
+            background: `radial-gradient(60% 60% at 50% 100%, color-mix(in srgb, ${item.palette.glow} 45%, transparent) 0%, transparent 70%)`,
           }}
         />
         {!isOwned && (
-          <div className="absolute inset-0 flex items-center justify-center bg-black/35">
+          <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/35">
             <Lock className="size-5 text-white/50" />
           </div>
         )}
-        <GameCursorArt
-          cursor={cursor}
-          size={76}
-          className={cn(
-            "relative z-10 drop-shadow-[0_8px_14px_rgba(0,0,0,0.45)]",
-            isOwned && "transition-transform duration-300 group-hover:scale-105",
-            !isOwned && "blur-[1.5px]",
-          )}
-        />
-        <RarityChip rarity={rarity} className="absolute right-2.5 top-2.5" />
+        <RarityChip rarity={rarity} className="absolute right-2.5 top-2.5 z-20" />
+        <span className="absolute left-2.5 top-2.5 z-20 rounded bg-black/45 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wider text-fg-300">
+          {item.type === "frame" ? "Frame" : "Cursor"}
+        </span>
         {equipped && (
-          <span className="absolute left-2.5 top-2.5 flex items-center gap-1 rounded-full bg-accent-500/90 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white backdrop-blur-sm">
-            <Check className="size-3" /> Equipped
+          <span className="absolute left-1/2 top-2.5 -translate-x-1/2 whitespace-nowrap rounded-full bg-accent-500/90 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white backdrop-blur-sm">
+            <Check className="mr-0.5 inline size-3" /> Equipped
           </span>
         )}
         {owned && owned.dupes > 0 && (
@@ -93,10 +113,10 @@ export function CursorCard({
               isOwned ? "text-fg-100" : "text-fg-400",
             )}
           >
-            {cursor.name}
+            {item.name}
           </span>
         </div>
-        <span className="line-clamp-2 text-[11px] leading-snug text-fg-500">{cursor.tagline}</span>
+        <span className="line-clamp-2 text-[11px] leading-snug text-fg-500">{item.tagline}</span>
 
         <div className="mt-auto flex items-center justify-between gap-2 pt-1.5">
           <span className="text-[10px] text-fg-500">
@@ -106,7 +126,7 @@ export function CursorCard({
             <button
               onClick={(e) => {
                 e.stopPropagation();
-                onEquip?.(cursor.id);
+                onEquip?.(item.id);
               }}
               className={cn(
                 "rounded-md px-2.5 py-1 text-[11px] font-semibold transition-all",

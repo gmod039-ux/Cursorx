@@ -1,21 +1,21 @@
 import { create } from "zustand";
 import type {
   DailyReward,
-  GameCursor,
+  GameItem,
   GameSnapshot,
-  GameRarity,
-  OwnedCursor,
+  OwnedItem,
   PayMethod,
   UpgradeId,
 } from "@/game/types";
-import { CURSORS, CURSOR_TOTAL, cursorPool, LIMITED_CURSORS } from "@/game/catalog";
-import { getCase, rollRarity } from "@/game/cases";
+import { CURSOR_TOTAL, getItem, getItemRarity, getItemType, ITEM_TOTAL, LIMITED_ITEMS } from "@/game/catalog";
+import { getCase, rollItem } from "@/game/cases";
 import {
   autoCoinsPerSecond,
   coinsPerClick,
   comboMultiplier,
   UPGRADES,
   upgradeCost,
+  shopItemPrice,
 } from "@/game/shop";
 import { ACHIEVEMENTS } from "@/game/achievements";
 import { sfx, unlockAudio } from "@/game/sounds";
@@ -42,28 +42,28 @@ const DAILY_REWARDS: DailyReward[] = [
   { day: 4, kind: "coins", amount: 250 },
   { day: 5, kind: "coins", amount: 300 },
   { day: 6, kind: "coins", amount: 350 },
-  { day: 7, kind: "case", caseId: "rare-case" },
+  { day: 7, kind: "case", caseId: "cursor-rare-case" },
   { day: 8, kind: "coins", amount: 450 },
   { day: 9, kind: "coins", amount: 500 },
   { day: 10, kind: "coins", amount: 600 },
   { day: 11, kind: "coins", amount: 700 },
   { day: 12, kind: "coins", amount: 800 },
   { day: 13, kind: "coins", amount: 900 },
-  { day: 14, kind: "case", caseId: "epic-case" },
+  { day: 14, kind: "case", caseId: "frame-epic-case" },
   { day: 15, kind: "coins", amount: 1000 },
   { day: 16, kind: "coins", amount: 1100 },
   { day: 17, kind: "coins", amount: 1200 },
   { day: 18, kind: "coins", amount: 1300 },
   { day: 19, kind: "coins", amount: 1400 },
   { day: 20, kind: "coins", amount: 1500 },
-  { day: 21, kind: "case", caseId: "rare-case" },
+  { day: 21, kind: "case", caseId: "frame-rare-case" },
   { day: 22, kind: "coins", amount: 1600 },
   { day: 23, kind: "coins", amount: 1700 },
   { day: 24, kind: "coins", amount: 1800 },
   { day: 25, kind: "coins", amount: 1900 },
   { day: 26, kind: "coins", amount: 2000 },
   { day: 27, kind: "coins", amount: 2100 },
-  { day: 28, kind: "case", caseId: "epic-case" },
+  { day: 28, kind: "case", caseId: "cursor-epic-case" },
   { day: 29, kind: "coins", amount: 2500 },
   { day: 30, kind: "limited" },
 ];
@@ -87,8 +87,9 @@ export interface SaveData {
   totalCoinsEarned: number;
   totalClicks: number;
   casesOpened: number;
-  owned: OwnedCursor[];
-  equipped: string | null;
+  owned: OwnedItem[];
+  equippedCursor: string | null;
+  equippedFrame: string | null;
   upgrades: Record<UpgradeId, number>;
   inventory: Record<string, number>;
   stats: {
@@ -111,7 +112,8 @@ const DEFAULT_SAVE: SaveData = {
   totalClicks: 0,
   casesOpened: 0,
   owned: [],
-  equipped: null,
+  equippedCursor: null,
+  equippedFrame: null,
   upgrades: { cursorPower: 0, autoClicker: 0, luck: 0 },
   inventory: {},
   stats: {
@@ -127,18 +129,51 @@ const DEFAULT_SAVE: SaveData = {
   daily: { lastClaimDay: 0, streak: 0 },
 };
 
+/** Normalizes owned entries: stamps the item type and drops any id that no
+ *  longer exists in the current catalog (old procedural cursors were retired
+ *  when the PNG collection shipped). */
+function normalizeOwned(raw: unknown): OwnedItem[] {
+  if (!Array.isArray(raw)) return [];
+  const out: OwnedItem[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw as Array<Record<string, unknown>>) {
+    const id = typeof entry?.id === "string" ? entry.id : "";
+    if (!id || seen.has(id) || !getItem(id)) continue;
+    seen.add(id);
+    out.push({
+      id,
+      type: getItemType(id),
+      obtainedAt: typeof entry.obtainedAt === "number" ? entry.obtainedAt : 0,
+      dupes: typeof entry.dupes === "number" ? entry.dupes : 0,
+    });
+  }
+  return out;
+}
+
 function readSave(): SaveData {
   try {
     const raw = localStorage.getItem(storageKey());
     if (!raw) return structuredClone(DEFAULT_SAVE);
-    const parsed = JSON.parse(raw) as Partial<SaveData>;
+    const parsed = JSON.parse(raw) as Partial<SaveData> & { equipped?: string | null };
+    const owned = normalizeOwned(parsed.owned);
+    const legacyEquipped = typeof parsed.equipped === "string" && getItem(parsed.equipped) ? parsed.equipped : null;
+    const equippedCursor =
+      typeof parsed.equippedCursor === "string" && getItem(parsed.equippedCursor)
+        ? parsed.equippedCursor
+        : legacyEquipped;
+    const equippedFrame =
+      typeof parsed.equippedFrame === "string" && getItem(parsed.equippedFrame)
+        ? parsed.equippedFrame
+        : null;
     return {
       ...structuredClone(DEFAULT_SAVE),
       ...parsed,
       upgrades: { ...DEFAULT_SAVE.upgrades, ...(parsed.upgrades ?? {}) },
       stats: { ...DEFAULT_SAVE.stats, ...(parsed.stats ?? {}) },
       inventory: parsed.inventory ?? {},
-      owned: Array.isArray(parsed.owned) ? parsed.owned : [],
+      owned,
+      equippedCursor,
+      equippedFrame,
       achievements: parsed.achievements ?? {},
       daily: { ...DEFAULT_SAVE.daily, ...(parsed.daily ?? {}) },
     };
@@ -157,7 +192,7 @@ function persist(data: SaveData): void {
 
 interface OpenResult {
   ok: true;
-  winner: GameCursor;
+  winner: GameItem;
   usedFreeCase: boolean;
   paid: number;
 }
@@ -172,9 +207,13 @@ export interface ClaimOutcome {
   ok: boolean;
   reason?: "claimed";
   reward?: DailyReward;
-  cursor?: GameCursor;
+  item?: GameItem;
   streak: number;
 }
+
+export type BuyOutcome =
+  | { ok: true; item: GameItem; price: number }
+  | { ok: false; reason: "funds" | "owned" | "none"; message: string };
 
 interface GameStore extends SaveData {
   hydrated: boolean;
@@ -192,14 +231,19 @@ interface GameStore extends SaveData {
   buyUpgrade: (id: UpgradeId) => { ok: boolean; reason?: "funds" | "max" };
   startOpen: (caseId: string, method: PayMethod) => OpenOutcome;
   finishOpen: () => void;
-  equip: (id: string) => void;
+  equipCursor: (id: string) => void;
+  unequipCursor: () => void;
+  equipFrame: (id: string) => void;
+  unequipFrame: () => void;
   claimDaily: () => ClaimOutcome;
-  ownCursor: (cursor: GameCursor) => void;
+  ownItem: (item: GameItem) => void;
+  /** Buys a cosmetic from the Shop, deducting coins and granting ownership. */
+  buyItem: (id: string) => BuyOutcome;
 }
 
 function evaluateNewAchievements(s: SaveData): string[] {
-  const legendaryOwned = s.owned.filter((o) => getCursorRarity(o.id) === "legendary").length;
-  const limitedOwned = s.owned.filter((o) => getCursorRarity(o.id) === "limited").length;
+  const legendaryOwned = s.owned.filter((o) => getItemRarity(o.id) === "legendary").length;
+  const limitedOwned = s.owned.filter((o) => getItemRarity(o.id) === "limited").length;
   const progression = useProgressionStore.getState();
   const snap: GameSnapshot = {
     minutes: s.minutes,
@@ -225,10 +269,6 @@ function evaluateNewAchievements(s: SaveData): string[] {
     if (done) unlocked.push(a.id);
   }
   return unlocked;
-}
-
-function getCursorRarity(id: string): GameRarity {
-  return CURSORS.find((c) => c.id === id)?.rarity ?? "common";
 }
 
 function grantAchievements(s: SaveData, newly: string[]): string[] {
@@ -491,9 +531,7 @@ export const useGameStore = create<GameStore>((set, get) => {
       paid = def.priceCoins;
     }
 
-    const rarity = rollRarity(def, s.upgrades.luck);
-    const pool = cursorPool(rarity);
-    const winner = pool[Math.floor(Math.random() * pool.length)];
+    const winner = rollItem(def, s.upgrades.luck);
 
     const next: SaveData = { ...s };
     if (usedFreeCase) {
@@ -515,24 +553,17 @@ export const useGameStore = create<GameStore>((set, get) => {
     const s = get();
     const pending = s.pendingOpen;
     if (!pending) return;
-    const winner = CURSORS.find((c) => c.id === pending.winnerId);
+    const winner = getItem(pending.winnerId);
     if (!winner) {
       set({ pendingOpen: null });
       return;
     }
 
-    const next: SaveData = {
+    let next: SaveData = {
       ...s,
       casesOpened: s.casesOpened + 1,
     };
-    // grant cursor
-    const idx = next.owned.findIndex((o) => o.id === winner.id);
-    if (idx >= 0) {
-      next.owned = [...next.owned];
-      next.owned[idx] = { ...next.owned[idx], dupes: next.owned[idx].dupes + 1 };
-    } else {
-      next.owned = [...next.owned, { id: winner.id, obtainedAt: Date.now(), dupes: 0 }];
-    }
+    next = addOwned(next, winner);
 
     const newly = evaluateNewAchievements(next);
     grantAchievements(next, newly);
@@ -540,27 +571,82 @@ export const useGameStore = create<GameStore>((set, get) => {
     set({ ...next, pendingOpen: null });
   },
 
-  equip: (id) => {
+  equipCursor: (id) => {
     const s = get();
-    if (!s.owned.some((o) => o.id === id)) return;
+    if (!s.owned.some((o) => o.id === id && getItemType(id) === "cursor")) return;
     sfx.equip();
-    const next: SaveData = { ...s, equipped: id };
+    const next: SaveData = { ...s, equippedCursor: id };
     persist(next);
     set(next);
   },
 
-  ownCursor: (cursor) => {
+  unequipCursor: () => {
     const s = get();
-    const idx = s.owned.findIndex((o) => o.id === cursor.id);
-    const next: SaveData = { ...s };
-    if (idx >= 0) {
-      next.owned = [...next.owned];
-      next.owned[idx] = { ...next.owned[idx], dupes: next.owned[idx].dupes + 1 };
-    } else {
-      next.owned = [...next.owned, { id: cursor.id, obtainedAt: Date.now(), dupes: 0 }];
-    }
+    if (!s.equippedCursor) return;
+    sfx.equip();
+    const next: SaveData = { ...s, equippedCursor: null };
     persist(next);
     set(next);
+  },
+
+  equipFrame: (id) => {
+    const s = get();
+    if (!s.owned.some((o) => o.id === id && getItemType(id) === "frame")) return;
+    sfx.equip();
+    const next: SaveData = { ...s, equippedFrame: id };
+    persist(next);
+    set(next);
+  },
+
+  unequipFrame: () => {
+    const s = get();
+    if (!s.equippedFrame) return;
+    sfx.equip();
+    const next: SaveData = { ...s, equippedFrame: null };
+    persist(next);
+    set(next);
+  },
+
+  ownItem: (item) => {
+    const s = get();
+    const next = addOwned({ ...s }, item);
+    persist(next);
+    set(next);
+  },
+
+  buyItem: (id) => {
+    unlockAudio();
+    const item = getItem(id);
+    const s = get();
+    if (!item) {
+      sfx.deny();
+      return { ok: false, reason: "none", message: "Unknown item." };
+    }
+    // The shop sells one copy per item — already-owning one (from a case or
+    // an earlier purchase) means the card flips to Owned/Equip. This check
+    // runs against the freshest store state on every call, so a double-click
+    // (or a repeated request) can never grant two copies.
+    if (s.owned.some((o) => o.id === id)) {
+      sfx.deny();
+      return { ok: false, reason: "owned", message: "You already own this item." };
+    }
+    const price = shopItemPrice(item);
+    if (s.coins < price) {
+      sfx.deny();
+      return { ok: false, reason: "funds", message: "Not enough Coins." };
+    }
+    sfx.buy();
+    const charged: SaveData = {
+      ...s,
+      coins: s.coins - price,
+      stats: { ...s.stats, coinsSpent: s.stats.coinsSpent + price },
+    };
+    const granted = addOwned(charged, item);
+    const newly = evaluateNewAchievements(granted);
+    grantAchievements(granted, newly);
+    persist(granted);
+    set(granted);
+    return { ok: true, item, price };
   },
 
   claimDaily: () => {
@@ -573,7 +659,7 @@ export const useGameStore = create<GameStore>((set, get) => {
     const streak = s.daily.lastClaimDay === today - 1 ? s.daily.streak + 1 : 1;
     const reward = dailyRewardForStreak(streak);
 
-    const next: SaveData = {
+    let next: SaveData = {
       ...s,
       daily: { lastClaimDay: today, streak },
     };
@@ -584,17 +670,17 @@ export const useGameStore = create<GameStore>((set, get) => {
     } else if (reward.kind === "case" && reward.caseId) {
       next.inventory = { ...s.inventory, [reward.caseId]: (s.inventory[reward.caseId] ?? 0) + 1 };
     } else if (reward.kind === "limited") {
-      const ownedLimited = new Set(s.owned.filter((o) => getCursorRarity(o.id) === "limited").map((o) => o.id));
-      const candidates = LIMITED_CURSORS.filter((c) => !ownedLimited.has(c.id));
+      const ownedLimited = new Set(s.owned.filter((o) => getItemRarity(o.id) === "limited").map((o) => o.id));
+      const candidates = LIMITED_ITEMS.filter((c) => !ownedLimited.has(c.id));
       if (candidates.length > 0) {
-        const cursor = candidates[Math.floor(Math.random() * candidates.length)];
-        next.owned = [...s.owned, { id: cursor.id, obtainedAt: Date.now(), dupes: 0 }];
+        const item = candidates[Math.floor(Math.random() * candidates.length)];
+        next = addOwned({ ...s, daily: next.daily }, item);
         sfx.reward();
         const newly = evaluateNewAchievements(next);
         grantAchievements(next, newly);
         persist(next);
         set(next);
-        return { ok: true, reward, cursor, streak };
+        return { ok: true, reward, item, streak };
       }
       next.coins = s.coins + 10_000;
       next.totalCoinsEarned = s.totalCoinsEarned + 10_000;
@@ -609,9 +695,22 @@ export const useGameStore = create<GameStore>((set, get) => {
 };
 });
 
+/** Adds (or stacks a duplicate of) an owned item onto a save snapshot. */
+function addOwned(s: SaveData, item: GameItem): SaveData {
+  const idx = s.owned.findIndex((o) => o.id === item.id);
+  if (idx >= 0) {
+    const owned = [...s.owned];
+    owned[idx] = { ...owned[idx], dupes: owned[idx].dupes + 1 };
+    return { ...s, owned };
+  }
+  return {
+    ...s,
+    owned: [...s.owned, { id: item.id, type: item.type, obtainedAt: Date.now(), dupes: 0 }],
+  };
+}
 /** True when the daily reward is still claimable today. */
 export function canClaimDaily(daily: SaveData["daily"]): boolean {
   return daily.lastClaimDay !== todayIndex();
 }
 
-export { CURSOR_TOTAL, toDayLabel };
+export { CURSOR_TOTAL, ITEM_TOTAL, toDayLabel };

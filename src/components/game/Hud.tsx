@@ -2,7 +2,7 @@ import { MousePointer2, Clock3, Coins } from "lucide-react";
 import { useGameStore } from "@/store/game";
 import { useNavigationStore } from "@/store/navigation";
 import { AnimatedNumber } from "@/components/game/AnimatedNumber";
-import { GameCursorArt } from "@/game/art";
+import { CursorFx } from "@/components/game/CursorFx";
 import { getCursor } from "@/game/catalog";
 import { cn } from "@/lib/utils";
 
@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 export function Hud({ className }: { className?: string }) {
   const minutes = useGameStore((s) => s.minutes);
   const coins = useGameStore((s) => s.coins);
-  const equipped = useGameStore((s) => s.equipped);
+  const equipped = useGameStore((s) => s.equippedCursor);
   const combo = useGameStore((s) => s.stats.combo);
   const setView = useNavigationStore((s) => s.setView);
 
@@ -67,7 +67,7 @@ export function Hud({ className }: { className?: string }) {
         <MousePointer2 className="size-3.5 text-accent-300" />
         {cursor ? (
           <>
-            <GameCursorArt cursor={cursor} size={24} className="-ml-1 -mr-1 drop-shadow-[0_2px_6px_rgba(0,0,0,0.5)]" />
+            <CursorFx cursor={cursor} size={24} />
             <span className="max-w-[140px] truncate text-[12px] font-medium text-fg-100">
               {cursor.name}
             </span>

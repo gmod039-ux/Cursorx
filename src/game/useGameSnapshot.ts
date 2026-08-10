@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { useGameStore } from "@/store/game";
 import { useProgressionStore } from "@/store/progression";
-import { getCursor } from "@/game/catalog";
+import { getItemRarity } from "@/game/catalog";
 import type { GameSnapshot } from "@/game/types";
 
 /**
@@ -24,8 +24,8 @@ export function useGameSnapshot(): GameSnapshot {
   const launches = useProgressionStore((s) => s.launches);
 
   return useMemo(() => {
-    const legendaryOwned = owned.filter((o) => getCursor(o.id).rarity === "legendary").length;
-    const limitedOwned = owned.filter((o) => getCursor(o.id).rarity === "limited").length;
+    const legendaryOwned = owned.filter((o) => getItemRarity(o.id) === "legendary").length;
+    const limitedOwned = owned.filter((o) => getItemRarity(o.id) === "limited").length;
     return {
       minutes,
       coins,

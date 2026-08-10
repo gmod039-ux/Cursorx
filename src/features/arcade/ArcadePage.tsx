@@ -5,14 +5,15 @@ import {
   Library,
   MousePointer2,
   MousePointerClick,
+  Store,
   Flame,
   Clock,
   Gift,
   ArrowRight,
   CheckCircle2,
 } from "lucide-react";
-import { CASES } from "@/game/cases";
-import { CURSOR_TOTAL, gameRarityMeta, getCursor } from "@/game/catalog";
+import { CASES, caseKindLabel } from "@/game/cases";
+import { ITEM_TOTAL, gameRarityMeta, getCursor } from "@/game/catalog";
 import { useGameStore, canClaimDaily, dailyRewardForStreak } from "@/store/game";
 import { useNavigationStore } from "@/store/navigation";
 import { useToastStore } from "@/store/toast";
@@ -20,7 +21,7 @@ import { useProgressionStore } from "@/store/progression";
 import { ACHIEVEMENTS } from "@/game/achievements";
 import { useGameSnapshot } from "@/game/useGameSnapshot";
 import { rankForPlaytime, nextRankForPlaytime, formatPlaytime, formatPlaytimeLong } from "@/game/ranks";
-import { GameCursorArt } from "@/game/art";
+import { CursorFx } from "@/components/game/CursorFx";
 import { CaseArt } from "@/components/game/CaseArt";
 import { RarityChip } from "@/components/game/RarityChip";
 import { RankBadge } from "@/components/game/RankBadge";
@@ -30,7 +31,7 @@ import { cn } from "@/lib/utils";
 export function ArcadePage() {
   const minutes = useGameStore((s) => s.minutes);
   const owned = useGameStore((s) => s.owned);
-  const equipped = useGameStore((s) => s.equipped);
+  const equippedCursorId = useGameStore((s) => s.equippedCursor);
   const casesOpened = useGameStore((s) => s.casesOpened);
   const bestCombo = useGameStore((s) => s.stats.bestCombo);
   const achievements = useGameStore((s) => s.achievements);
@@ -54,7 +55,7 @@ export function ArcadePage() {
     [nextDay],
   );
 
-  const equippedCursor = equipped ? getCursor(equipped) : null;
+  const equippedCursor = equippedCursorId ? getCursor(equippedCursorId) : null;
 
   const handleClaim = () => {
     const res = claimDaily();
@@ -69,7 +70,7 @@ export function ArcadePage() {
           ? `${r.amount?.toLocaleString("en-US")} coins`
           : r.kind === "case"
             ? "a free case"
-            : `Limited cursor${res.cursor ? `: ${res.cursor.name}` : ""}`;
+            : `Limited item${res.item ? `: ${res.item.name}` : ""}`;
       toast("success", `Daily reward claimed — Day ${res.streak}`, `You received ${label}!`);
     }
   };
@@ -95,13 +96,13 @@ export function ArcadePage() {
               </span>
             </div>
             <h1 className="text-3xl font-bold tracking-tight text-fg-100">
-              Open cases. Collect cursors.
+              Open cases. Collect loot.
               <br />
               <span className="text-gradient">Become a legend.</span>
             </h1>
             <p className="max-w-xl text-[13px] leading-relaxed text-fg-400">
               Earn Minutes just by using CursorX, farm Coins in the clicker, crack
-              crates, and complete the 200-cursor set — 20 of them Limited exclusives.
+              crates, and complete the {ITEM_TOTAL}-item set — 10 of them Limited exclusives.
             </p>
             <div className="mt-1 flex flex-wrap gap-2">
               <button
@@ -115,6 +116,12 @@ export function ArcadePage() {
                 className="flex items-center gap-2 rounded-lg border border-amber-400/30 bg-amber-400/10 px-4 py-2 text-[13px] font-semibold text-amber-200 transition-all hover:bg-amber-400/20 active:scale-[0.98]"
               >
                 <MousePointerClick className="size-4" /> Farm coins
+              </button>
+              <button
+                onClick={() => setView("shop")}
+                className="flex items-center gap-2 rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-4 py-2 text-[13px] font-semibold text-emerald-200 transition-all hover:bg-emerald-400/20 active:scale-[0.98]"
+              >
+                <Store className="size-4" /> Shop
               </button>
             </div>
           </div>
@@ -130,7 +137,7 @@ export function ArcadePage() {
                     boxShadow: `0 0 40px -4px ${gameRarityMeta(equippedCursor.rarity).glow[0]}`,
                   }}
                 >
-                  <GameCursorArt cursor={equippedCursor} size={64} className="drop-shadow-[0_10px_14px_rgba(0,0,0,0.5)]" />
+                  <CursorFx cursor={equippedCursor} size={64} />
                 </div>
                 <div className="flex flex-col gap-1">
                   <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-fg-500">
@@ -167,7 +174,7 @@ export function ArcadePage() {
       {/* Stats strip */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {[
-          { icon: Library, label: "Owned", value: `${ownedMap.size} / ${CURSOR_TOTAL}`, tone: "text-accent-300" },
+          { icon: Library, label: "Owned", value: `${ownedMap.size} / ${ITEM_TOTAL}`, tone: "text-accent-300" },
           { icon: PackageOpen, label: "Cases opened", value: casesOpened, tone: "text-info" },
           { icon: Flame, label: "Best combo", value: bestCombo, tone: "text-warning" },
           { icon: Clock, label: "Active minutes", value: minutes, tone: "text-sky-300" },
@@ -229,7 +236,7 @@ export function ArcadePage() {
               </span>
             </div>
             <p className="text-[12px] text-fg-500">
-              Next: Day {displayDay} — {nextReward.kind === "coins" ? `${nextReward.amount?.toLocaleString("en-US")} coins` : nextReward.kind === "case" ? "a free case" : "a Limited cursor"}.
+              Next: Day {displayDay} — {nextReward.kind === "coins" ? `${nextReward.amount?.toLocaleString("en-US")} coins` : nextReward.kind === "case" ? "a free case" : "a Limited item"}.
             </p>
           </div>
           <button
@@ -284,8 +291,9 @@ export function ArcadePage() {
           })}
         </div>
         <p className="mt-2 text-[11px] text-fg-600">
-          Streaks reset only if you miss a day. Day 7 gives a free Rare Case, Day 30 a Limited cursor.
-        </p>
+Streaks reset only if you miss a day. Milestone days gift free
+            cursor/frame cases; Day 30 gives a Limited item.
+          </p>
       </div>
 
       {/* Featured cases */}
@@ -293,7 +301,7 @@ export function ArcadePage() {
         <div className="flex items-end justify-between">
           <div className="flex flex-col gap-1">
             <h2 className="text-[15px] font-semibold tracking-tight text-fg-100">Case Store</h2>
-            <p className="text-[12px] text-fg-500">Three crates await — pick your gamble.</p>
+            <p className="text-[12px] text-fg-500">Six crates await — cursors and frames never mix.</p>
           </div>
           <button
             onClick={() => setView("casestore")}
@@ -318,7 +326,19 @@ export function ArcadePage() {
                 <CaseArt def={def} size={64} className="transition-transform duration-300 group-hover:scale-110" />
               </div>
               <div className="min-w-0 flex-1">
-                <span className="text-[14px] font-bold tracking-tight text-fg-100">{def.name}</span>
+                <span className="flex items-center justify-between gap-2">
+                  <span className="truncate text-[14px] font-bold tracking-tight text-fg-100">{def.name}</span>
+                  <span
+                    className={cn(
+                      "shrink-0 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide",
+                      def.kind === "cursor"
+                        ? "border border-sky-400/30 bg-sky-400/10 text-sky-300"
+                        : "border border-fuchsia-400/30 bg-fuchsia-400/10 text-fuchsia-300",
+                    )}
+                  >
+                    {caseKindLabel(def.kind)}
+                  </span>
+                </span>
                 <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-fg-500">{def.tagline}</p>
                 <span className="mt-1 inline-flex items-center gap-1 font-mono text-[11px] font-bold text-sky-300">
                   ⏱️ {def.priceMinutes.toLocaleString("en-US")}
@@ -345,7 +365,7 @@ export function ArcadePage() {
       </div>
 
       <p className="text-[11px] text-fg-600">
-        Lucky drops to you, commander. Every Limited cursor completes a story — how many can you catch?
+        Lucky drops to you, commander. Every Limited item completes a story — how many can you catch?
       </p>
     </div>
   );

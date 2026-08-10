@@ -12,6 +12,7 @@ import {
   Gamepad2,
   MousePointerClick,
   PackageOpen,
+  Store,
   Library,
   UserCircle,
 } from "lucide-react";
@@ -29,6 +30,7 @@ export type ViewId =
   | "arcade"
   | "clicker"
   | "casestore"
+  | "shop"
   | "collection";
 
 export type NavSection = "core" | "game" | "tools";
@@ -47,6 +49,7 @@ export const NAV_ITEMS: NavItem[] = [
   { id: "arcade", label: "Arcade", icon: Gamepad2, section: "game" },
   { id: "clicker", label: "Coin Clicker", icon: MousePointerClick, section: "game" },
   { id: "casestore", label: "Case Store", icon: PackageOpen, section: "game" },
+  { id: "shop", label: "Shop", icon: Store, section: "game" },
   { id: "collection", label: "Collection", icon: Library, section: "game" },
   { id: "originals", label: "CursorX Originals", icon: Sparkles, section: "tools" },
   { id: "packs", label: "Installed Packs", icon: MousePointer2, section: "tools" },

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Check, X, SkipForward, Library, Layers } from "lucide-react";
-import { getCase, rollRarity } from "@/game/cases";
-import { cursorPool, gameRarityMeta } from "@/game/catalog";
-import { GameCursorArt } from "@/game/art";
+import { getCase, rollRarity, caseKindLabel } from "@/game/cases";
+import { gameRarityMeta, ITEM_TOTAL, typedItemPool } from "@/game/catalog";
+import { ItemArt } from "@/game/art";
+import { CursorFx } from "@/components/game/CursorFx";
 import { RarityChip } from "@/components/game/RarityChip";
 import { ParticleBurst } from "@/components/game/ParticleBurst";
 import { Confetti } from "@/components/game/Confetti";
@@ -11,7 +12,7 @@ import { useGameStore } from "@/store/game";
 import { useNavigationStore } from "@/store/navigation";
 import { sfx } from "@/game/sounds";
 import { cn, formatDate } from "@/lib/utils";
-import type { CaseDef, GameCursor, GameRarity, PayMethod } from "@/game/types";
+import type { CaseDef, GameItem, GameRarity, PayMethod } from "@/game/types";
 
 const CARD_W = 88;
 const PITCH = 98;
@@ -44,20 +45,26 @@ function spinEase(t: number): number {
   return 0.06 + 0.94 * easeOutQuint((u - launch) / (1 - launch));
 }
 
-function randomFiller(def: CaseDef, winner: GameCursor): GameCursor {
+/**
+ * Picks a filler card for the roulette strip. A case is locked to one reward
+ * family (cursor/frame), so filler cards always come from `def.kind` — a
+ * Cursor Case never shows a profile frame and vice-versa.
+ */
+function randomFiller(def: CaseDef, winner: GameItem): GameItem {
   const rarity = rollRarity(def, 0);
-  const pool = cursorPool(rarity);
+  let pool = typedItemPool(def.kind, rarity);
+  if (pool.length === 0) pool = typedItemPool(def.kind, "common");
   if (pool.length === 0) return winner;
-  let c = pool[Math.floor(Math.random() * pool.length)];
+  let item = pool[Math.floor(Math.random() * pool.length)];
   let guard = 0;
-  while (c.id === winner.id && pool.length > 1 && guard++ < 8) {
-    c = pool[Math.floor(Math.random() * pool.length)];
+  while (item.id === winner.id && pool.length > 1 && guard++ < 8) {
+    item = pool[Math.floor(Math.random() * pool.length)];
   }
-  return c;
+  return item;
 }
 
-function rewardLine(rarity: GameRarity, usedFreeCase: boolean, method: PayMethod) {
-  return `${usedFreeCase ? "free case" : method === "minutes" ? "Minutes" : "Coins"} · ${gameRarityMeta(rarity).label}`;
+function rewardLine(rarity: GameRarity, usedFreeCase: boolean, method: PayMethod, kind: string) {
+  return `${kind} · ${usedFreeCase ? "free case" : method === "minutes" ? "Minutes" : "Coins"} · ${gameRarityMeta(rarity).label}`;
 }
 
 function burstConfig(rarity: GameRarity) {
@@ -78,15 +85,18 @@ function burstConfig(rarity: GameRarity) {
 interface StripCard {
   key: string;
   index: number;
-  cursor: GameCursor;
+  item: GameItem;
 }
 
 /**
  * Premium case opening — a RAF-driven roulette that never shows a blank frame:
  * the strip is rendered and positioned on the very first commit, spins with a
- * smooth eased deceleration, and lands exactly on the rolled cursor (which is
+ * smooth eased deceleration, and lands exactly on the rolled item (which is
  * guaranteed to sit at the center marker) before celebrating with rarity-graded
- * particles, glow, flash and camera shake. Ends on a full result panel.
+ * particles, glow, flash and camera shake. The winning item's own rarity/theme
+ * animation plays on reveal. Cases are single-family: a Cursor Case spins only
+ * cursors and a Frame Case spins only profile frames, and the displayed winner
+ * is always the exact item granted by the game store.
  */
 export function CaseOpenDialog({
   caseId,
@@ -96,7 +106,7 @@ export function CaseOpenDialog({
   onClose,
 }: {
   caseId: string;
-  winner: GameCursor;
+  winner: GameItem;
   usedFreeCase: boolean;
   method: PayMethod;
   onClose: () => void;
@@ -107,7 +117,8 @@ export function CaseOpenDialog({
   useEffect(() => {
     finishOpenRef.current = finishOpen;
   }, [finishOpen]);
-  const equip = useGameStore((s) => s.equip);
+  const equipCursor = useGameStore((s) => s.equipCursor);
+  const equipFrame = useGameStore((s) => s.equipFrame);
   const ownedCount = useGameStore((s) => s.owned.length);
   const setView = useNavigationStore((s) => s.setView);
 
@@ -135,7 +146,7 @@ export function CaseOpenDialog({
       items.push({
         key: `${i}`,
         index: i,
-        cursor: i === WIN_INDEX ? winner : randomFiller(def, winner),
+        item: i === WIN_INDEX ? winner : randomFiller(def, winner),
       });
     }
     return items;
@@ -279,7 +290,8 @@ export function CaseOpenDialog({
   }, [phase, runSpin]);
 
   const handleEquip = () => {
-    equip(winner.id);
+    if (winner.type === "cursor") equipCursor(winner.id);
+    else equipFrame(winner.id);
     onClose();
   };
 
@@ -372,7 +384,7 @@ export function CaseOpenDialog({
           </div>
           <div className="flex items-center gap-2">
             <span className="rounded-full border border-border-subtle bg-surface/60 px-3 py-1 text-[11px] font-medium text-fg-400">
-              {rewardLine(winner.rarity, usedFreeCase, method)}
+              {rewardLine(winner.rarity, usedFreeCase, method, caseKindLabel(def.kind))}
             </span>
             {phase === "spin" && (
               <button
@@ -435,13 +447,27 @@ export function CaseOpenDialog({
                         className="arcade-rainbow absolute -inset-px rounded-xl opacity-80"
                       />
                     )}
-                    <GameCursorArt
-                      cursor={item.cursor}
-                      size={64}
-                      className="relative drop-shadow-[0_6px_10px_rgba(0,0,0,0.4)]"
-                    />
+                    {item.item.type === "frame" && (
+                      <span className="absolute left-1.5 top-1.5 rounded bg-black/45 px-1 py-px text-[8px] font-bold uppercase tracking-wider text-fg-300">
+                        Frame
+                      </span>
+                    )}
+                    {isWinner && item.item.type === "cursor" ? (
+                      <CursorFx
+                        cursor={item.item}
+                        size={64}
+                        animated={phase !== "spin"}
+                        reveal={phase !== "spin"}
+                      />
+                    ) : (
+                      <ItemArt
+                        item={item.item}
+                        size={64}
+                        className="relative drop-shadow-[0_6px_10px_rgba(0,0,0,0.4)]"
+                      />
+                    )}
                     <span className="relative mt-1.5 w-full truncate px-1 text-center text-[9px] font-medium text-fg-500">
-                      {item.cursor.name}
+                      {item.item.name}
                     </span>
                   </div>
                 </div>
@@ -524,11 +550,15 @@ export function CaseOpenDialog({
                     boxShadow: `0 0 34px -2px ${glowColor}`,
                   }}
                 >
-                  <GameCursorArt
-                    cursor={winner}
-                    size={56}
-                    className="drop-shadow-[0_8px_12px_rgba(0,0,0,0.5)]"
-                  />
+{winner.type === "cursor" ? (
+          <CursorFx cursor={winner} size={56} reveal />
+        ) : (
+          <ItemArt
+            item={winner}
+            size={56}
+            className="drop-shadow-[0_8px_12px_rgba(0,0,0,0.5)]"
+          />
+        )}
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
@@ -546,6 +576,17 @@ export function CaseOpenDialog({
                     )}
                   </div>
                   <RarityChip rarity={winner.rarity} withLabel className="mt-1" />
+                  <span className="mt-1 inline-flex w-fit items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-fg-500">
+                    {winner.type === "frame" ? (
+                      <>
+                        <Layers className="size-3" /> Profile Frame
+                      </>
+                    ) : (
+                      <>
+                        <Check className="size-3" /> Cursor
+                      </>
+                    )}
+                  </span>
                   <p className="mt-2 line-clamp-3 text-[12px] leading-relaxed text-fg-400">
                     {winner.description}
                   </p>
@@ -553,7 +594,7 @@ export function CaseOpenDialog({
                     onClick={() => setView("collection")}
                     className="mt-2 flex items-center gap-1.5 text-[11px] font-medium text-accent-300 transition-colors hover:text-accent-200"
                   >
-                    <Library className="size-3.5" /> Collection · {ownedCount} / 200
+                    <Library className="size-3.5" /> Collection · {ownedCount} / {ITEM_TOTAL}
                   </button>
                   <p className="mt-1 text-[10px] text-fg-600">
                     {wasOwned
@@ -567,7 +608,7 @@ export function CaseOpenDialog({
                   onClick={handleEquip}
                   className="flex-1 rounded-lg bg-accent-600 px-4 py-2.5 text-[13px] font-semibold text-white shadow-lg shadow-accent-600/30 transition-all hover:bg-accent-500 active:scale-[0.98]"
                 >
-                  Equip Cursor
+                  {winner.type === "frame" ? "Equip Frame" : "Equip Cursor"}
                 </button>
                 <button
                   onClick={handleContinue}

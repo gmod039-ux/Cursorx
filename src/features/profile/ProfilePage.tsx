@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { open } from "@tauri-apps/plugin-dialog";
 import { convertFileSrc } from "@tauri-apps/api/core";
@@ -18,6 +18,8 @@ import {
   Rocket,
   Sparkles,
   Gamepad2,
+  Frame,
+  Coins,
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -28,7 +30,11 @@ import { useProfileStore } from "@/store/profile";
 import { useToastStore } from "@/store/toast";
 import { useProgressionStore } from "@/store/progression";
 import { useGameStore } from "@/store/game";
+import { getFrame } from "@/game/catalog";
+import { AvatarFrameOverlay } from "@/components/game/AvatarFrameOverlay";
+import { RarityChip } from "@/components/game/RarityChip";
 import { useGameSnapshot } from "@/game/useGameSnapshot";
+import { AnimatedNumber } from "@/components/game/AnimatedNumber";
 import { ACHIEVEMENTS } from "@/game/achievements";
 import {
   rankForPlaytime,
@@ -39,6 +45,7 @@ import {
 import { RankBadge } from "@/components/game/RankBadge";
 import { AchievementGrid } from "@/components/game/AchievementGrid";
 import type { BridgeError, GoogleProfile } from "@/lib/types";
+import type { ProfileFrame } from "@/game/types";
 
 const isTauriRuntime =
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -86,17 +93,20 @@ function avatarSrc(profile: GoogleProfile): string | undefined {
   return profile.picture;
 }
 
-function Avatar({ profile }: { profile: GoogleProfile }) {
+function Avatar({ profile, frame }: { profile: GoogleProfile; frame?: ProfileFrame }) {
   const src = avatarSrc(profile);
   return (
-    <div className="relative flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-accent-500/15 ring-1 ring-inset ring-accent-500/25">
-      {src ? (
-        <img src={src} alt="" className="size-full object-cover" />
-      ) : (
-        <span className="text-lg font-semibold text-accent-300">{initials(profile.name)}</span>
-      )}
-      <span className="absolute inset-0 rounded-2xl ring-1 ring-inset ring-white/10" />
-    </div>
+    <span className="relative block size-16 shrink-0">
+      <span className="relative flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-accent-500/15 ring-1 ring-inset ring-accent-500/25">
+        {src ? (
+          <img src={src} alt="" className="size-full object-cover" />
+        ) : (
+          <span className="text-lg font-semibold text-accent-300">{initials(profile.name)}</span>
+        )}
+        <span className="absolute inset-0 rounded-2xl ring-1 ring-inset ring-white/10" />
+      </span>
+      <AvatarFrameOverlay frame={frame} />
+    </span>
   );
 }
 
@@ -115,9 +125,24 @@ export function ProfilePage() {
   const playtimeSeconds = useProgressionStore((s) => s.playtimeSeconds);
   const launches = useProgressionStore((s) => s.launches);
   const achievements = useGameStore((s) => s.achievements);
+  const coins = useGameStore((s) => s.coins);
+  const ownedItems = useGameStore((s) => s.owned);
+  const equippedFrameId = useGameStore((s) => s.equippedFrame);
+  const equipFrame = useGameStore((s) => s.equipFrame);
+  const unequipFrame = useGameStore((s) => s.unequipFrame);
   const snapshot = useGameSnapshot();
   const rank = rankForPlaytime(playtimeSeconds);
   const next = nextRankForPlaytime(playtimeSeconds);
+
+  const ownedFrames = useMemo<ProfileFrame[]>(
+    () =>
+      ownedItems
+        .filter((o) => o.type === "frame")
+        .map((o) => getFrame(o.id))
+        .filter((f): f is ProfileFrame => Boolean(f)),
+    [ownedItems],
+  );
+  const equippedFrame = equippedFrameId ? getFrame(equippedFrameId) : undefined;
 
   // Nickname editing
   const [editingName, setEditingName] = useState(false);
@@ -256,7 +281,7 @@ export function ProfilePage() {
                           <Loader2 className="size-5 animate-spin text-accent-300" />
                         </div>
                       ) : (
-                        <Avatar profile={profile} />
+                        <Avatar profile={profile} frame={equippedFrame} />
                       )}
                       <span className="absolute inset-0 flex items-center justify-center rounded-2xl bg-bg-950/55 text-accent-200 opacity-0 transition-opacity group-hover:opacity-100">
                         <Camera className="size-5" />
@@ -340,6 +365,25 @@ export function ProfilePage() {
                       </span>
                     )}
                   </div>
+                </div>
+
+                {/* Coin balance — live from the persisted game state */}
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-amber-400/25 bg-amber-400/10 px-4 py-3">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <Coins className="size-4 shrink-0 text-amber-300" />
+                    <div className="flex flex-col">
+                      <span className="text-[10px] uppercase tracking-wider text-amber-300/80">
+                        Coins balance
+                      </span>
+                      <span className="truncate text-[12px] text-fg-500">
+                        Farmed in the Coin Clicker, spent in the Shop
+                      </span>
+                    </div>
+                  </div>
+                  <AnimatedNumber
+                    value={coins}
+                    className="shrink-0 text-2xl font-bold text-amber-100"
+                  />
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -524,6 +568,56 @@ export function ProfilePage() {
                 </CardContent>
               </Card>
             )}
+
+            {/* Profile Frame */}
+            <Card>
+              <CardContent className="flex flex-col gap-4 p-8">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <Frame className="size-4 text-accent-300" />
+                    <h2 className="text-[13px] font-semibold uppercase tracking-wider text-fg-400">
+                      Profile Frame
+                    </h2>
+                  </div>
+                  {equippedFrame ? (
+                    <RarityChip rarity={equippedFrame.rarity} withLabel />
+                  ) : (
+                    <Badge variant="default">None</Badge>
+                  )}
+                </div>
+                {ownedFrames.length === 0 ? (
+                  <p className="text-[12px] leading-relaxed text-fg-500">
+                    No frames yet — open cases to collect profile frames that decorate
+                    your avatar here and in the sidebar.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {ownedFrames.map((f) => {
+                      const active = equippedFrameId === f.id;
+                      return (
+                        <button
+                          key={f.id}
+                          onClick={() => (active ? unequipFrame() : equipFrame(f.id))}
+                          title={active ? `Equipped: ${f.name}` : f.name}
+                          className={`flex size-12 items-center justify-center rounded-lg border transition-all ${
+                            active
+                              ? "border-accent-500/70 bg-accent-500/15"
+                              : "border-border-subtle bg-surface/40 hover:border-border-strong"
+                          }`}
+                        >
+                          <img src={f.image} alt={f.name} className="size-10 rounded-md" draggable={false} />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                {ownedFrames.length > 0 && (
+                  <p className="text-[11px] text-fg-600">
+                    Click a frame to equip it, click again to unequip.
+                  </p>
+                )}
+              </CardContent>
+            </Card>
 
             {/* Achievements */}
             <Card>

@@ -1,8 +1,27 @@
-import type { UpgradeDef, UpgradeId } from "@/game/types";
+import type { GameItem, GameRarity, UpgradeDef, UpgradeId } from "@/game/types";
 
 /**
  * Coin Clicker shop upgrades. Levels are permanent and persist with the save.
  */
+
+/* ------------------------------------------------------------------ */
+/* Cosmetic Shop pricing — one centralized price table per rarity.     */
+/* Change a number here and every Shop card updates everywhere in the  */
+/* app: the Shop page, previews, and any badge that shows a price.     */
+/* ------------------------------------------------------------------ */
+
+export const SHOP_PRICES: Record<GameRarity, number> = {
+  common: 500,
+  rare: 1_500,
+  epic: 4_000,
+  legendary: 10_000,
+  limited: 25_000,
+};
+
+/** Coin price for a collectible (cursor or profile frame), by its rarity. */
+export function shopItemPrice(item: Pick<GameItem, "rarity">): number {
+  return SHOP_PRICES[item.rarity];
+}
 
 export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
   cursorPower: {

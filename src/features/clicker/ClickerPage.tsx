@@ -20,7 +20,7 @@ import {
   comboMultiplier,
 } from "@/game/shop";
 import { getCursor } from "@/game/catalog";
-import { GameCursorArt } from "@/game/art";
+import { CursorFx } from "@/components/game/CursorFx";
 import { RarityChip } from "@/components/game/RarityChip";
 import { AnimatedNumber } from "@/components/game/AnimatedNumber";
 import { cn } from "@/lib/utils";
@@ -134,7 +134,7 @@ export function ClickerPage() {
   const cursorPower = useGameStore((s) => s.upgrades.cursorPower);
   const autoClicker = useGameStore((s) => s.upgrades.autoClicker);
   const luck = useGameStore((s) => s.upgrades.luck);
-  const equipped = useGameStore((s) => s.equipped);
+  const equippedCursor = useGameStore((s) => s.equippedCursor);
   const click = useGameStore((s) => s.click);
 
   const [floats, setFloats] = useState<FloatText[]>([]);
@@ -146,7 +146,7 @@ export function ClickerPage() {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const lastMilestone = useRef(0);
 
-  const equippedCursor = equipped ? getCursor(equipped) : null;
+  const equippedCursorItem = equippedCursor ? getCursor(equippedCursor) : null;
 
   const mult = comboMultiplier(combo);
   const perClick = coinsPerClick(cursorPower);
@@ -334,12 +334,8 @@ export function ClickerPage() {
                 transition={{ duration: 0.32, ease: "easeOut" }}
                 className="relative flex flex-col items-center"
               >
-                {equippedCursor && (
-                  <GameCursorArt
-                    cursor={equippedCursor}
-                    size={42}
-                    className="mb-2 -rotate-12 drop-shadow-[0_6px_12px_rgba(0,0,0,0.55)]"
-                  />
+                {equippedCursorItem && (
+                  <CursorFx cursor={equippedCursorItem} size={42} className="mb-2 -rotate-12" />
                 )}
                 <span className="text-6xl drop-shadow-[0_6px_16px_rgba(251,191,36,0.4)]">
                   🪙

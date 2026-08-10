@@ -1,41 +1,12 @@
-/** Game-side rarity tiers. Rarity of a cursor is permanent — only the drop
+/** Game-side rarity tiers. Rarity of an item is permanent — only the drop
  *  chances differ per case type. */
 export type GameRarity = "common" | "rare" | "epic" | "legendary" | "limited";
 
-/** Decorative motif rendered inside the cursor artwork. */
-export type MotifId =
-  | "dragon"
-  | "blade"
-  | "ghost"
-  | "bolt"
-  | "galaxy"
-  | "moon"
-  | "crystal"
-  | "phantom"
-  | "wolf"
-  | "frost"
-  | "flame"
-  | "hacker"
-  | "phoenix"
-  | "glitch"
-  | "eye"
-  | "matter"
-  | "titan"
-  | "ai"
-  | "blackhole"
-  | "orbit"
-  | "wings"
-  | "ring"
-  | "spark"
-  | "grid"
-  | "trail"
-  | "halo"
-  | "star"
-  | "swirl"
-  | "shard";
+/** The two collectible item families in the Arcade. */
+export type ItemType = "cursor" | "frame";
 
-/** A single collectible cursor in the game catalog. */
-export interface GameCursor {
+/** Shared shape for every collectible item (cursor or profile frame). */
+interface GameItemBase {
   /** stable catalog slug, e.g. "game-cyber-dragon" */
   id: string;
   name: string;
@@ -44,14 +15,38 @@ export interface GameCursor {
   rarity: GameRarity;
   /** card gradient palette */
   palette: { from: string; to: string; glow: string };
-  motif: MotifId;
-  /** true for the 20 exclusive Limited cursors */
+  /** true for Limited-exclusive items */
   limited?: boolean;
 }
 
-/** One owned copy of a cursor (duplicates stack, e.g. for trade-downs). */
-export interface OwnedCursor {
+/** A single collectible cursor in the game catalog. */
+export interface GameCursor extends GameItemBase {
+  type: "cursor";
+  /** public PNG asset path, e.g. "/cursors/item-13-rare.png" */
+  image: string;
+}
+
+/** A single collectible profile avatar frame in the game catalog. */
+export interface ProfileFrame extends GameItemBase {
+  type: "frame";
+  /** public PNG asset path, e.g. "/profile-frames/item-01-legendary.png" */
+  image: string;
+  /** Intrinsic PNG size + transparent-center fractions (of width/height).
+   *  The frame overlay uses these to scale the PNG so its open center hugs
+   *  the avatar square exactly (aspect ratio is preserved). */
+  w?: number;
+  h?: number;
+  holeX?: number;
+  holeY?: number;
+}
+
+/** Any collectible item a case can drop. */
+export type GameItem = GameCursor | ProfileFrame;
+
+/** One owned copy of an item (duplicates stack, e.g. for trade-downs). */
+export interface OwnedItem {
   id: string;
+  type: ItemType;
   obtainedAt: number;
   dupes: number;
 }
@@ -66,11 +61,19 @@ export interface CaseOdds {
 
 export type PayMethod = "minutes" | "coins";
 
+/** A case is locked to one reward family — either cursors or profile frames. */
+export type CaseKind = ItemType;
+
 export interface CaseDef {
   id: string;
   name: string;
   tagline: string;
   description: string;
+  /**
+   * Reward family this case can pay out. A Cursor Case drops only cursors and
+   * a Frame Case drops only profile frames — the two families never mix.
+   */
+  kind: CaseKind;
   priceMinutes: number;
   priceCoins: number;
   odds: CaseOdds;

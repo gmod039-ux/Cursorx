@@ -10,6 +10,9 @@ import { CursorXLogo } from "@/components/CursorXLogo";
 import { Separator } from "@/components/ui/separator";
 import { Kbd } from "@/components/ui/kbd";
 import { useProfileStore } from "@/store/profile";
+import { useGameStore } from "@/store/game";
+import { getFrame } from "@/game/catalog";
+import { AvatarFrameOverlay } from "@/components/game/AvatarFrameOverlay";
 import { convertFileSrc } from "@tauri-apps/api/core";
 
 const spring = { type: "spring", stiffness: 500, damping: 35 } as const;
@@ -128,6 +131,8 @@ function AccountChip() {
   const profile = useProfileStore((s) => s.profile);
   const setView = useNavigationStore((s) => s.setView);
   const view = useNavigationStore((s) => s.view);
+  const equippedFrameId = useGameStore((s) => s.equippedFrame);
+  const frame = equippedFrameId ? getFrame(equippedFrameId) : undefined;
 
   const label = profile ? profile.name : "Sign in";
   const sublabel = profile ? profile.email : "Google account";
@@ -142,20 +147,23 @@ function AccountChip() {
       )}
       title={profile ? `Signed in as ${profile.email}` : "Sign in with Google"}
     >
-      <span className="relative flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-accent-500/20 text-[12px] font-semibold text-accent-300 ring-1 ring-inset ring-accent-500/30">
-        {profile?.avatar
-          ? (() => {
-              const src =
-                "__TAURI_INTERNALS__" in window
-                  ? convertFileSrc(profile.avatar as string)
-                  : profile.avatar;
-              return <img src={src} alt="" className="size-full object-cover" />;
-            })()
-          : profile?.picture ? (
-              <img src={profile.picture} alt="" className="size-full object-cover" />
-            ) : (
-              initial
-            )}
+      <span className="relative block size-8 shrink-0">
+        <span className="relative flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-accent-500/20 text-[12px] font-semibold text-accent-300 ring-1 ring-inset ring-accent-500/30">
+          {profile?.avatar
+            ? (() => {
+                const src =
+                  "__TAURI_INTERNALS__" in window
+                    ? convertFileSrc(profile.avatar as string)
+                    : profile.avatar;
+                return <img src={src} alt="" className="size-full object-cover" />;
+              })()
+            : profile?.picture ? (
+                <img src={profile.picture} alt="" className="size-full object-cover" />
+              ) : (
+                initial
+              )}
+        </span>
+        <AvatarFrameOverlay frame={frame} />
       </span>
       <span className="flex min-w-0 flex-col leading-tight">
         <span className="truncate text-[12px] font-medium text-fg-200">{label}</span>
