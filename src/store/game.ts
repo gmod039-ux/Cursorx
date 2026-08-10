@@ -21,6 +21,7 @@ import { ACHIEVEMENTS } from "@/game/achievements";
 import { sfx, unlockAudio } from "@/game/sounds";
 import { accountScopeKey } from "@/store/profile";
 import { useProgressionStore } from "@/store/progression";
+import { syncGameCursor } from "@/lib/applyGameCursor";
 
 const DAY_MS = 86_400_000;
 const COMBO_WINDOW = 3000;
@@ -342,6 +343,9 @@ export const useGameStore = create<GameStore>((set, get) => {
     pendingAutoCoins = data.stats.pendingAutoCoins ?? 0;
     pendingMinutes = 0;
     set({ ...data, hydrated: true });
+    // Re-apply the freshly hydrated account's cursor system-wide (restore
+    // defaults when nothing is equipped for this account).
+    void syncGameCursor(data.equippedCursor);
   },
 
   start: () => {
@@ -578,6 +582,7 @@ export const useGameStore = create<GameStore>((set, get) => {
     const next: SaveData = { ...s, equippedCursor: id };
     persist(next);
     set(next);
+    void syncGameCursor(id);
   },
 
   unequipCursor: () => {
@@ -587,6 +592,7 @@ export const useGameStore = create<GameStore>((set, get) => {
     const next: SaveData = { ...s, equippedCursor: null };
     persist(next);
     set(next);
+    void syncGameCursor(null);
   },
 
   equipFrame: (id) => {

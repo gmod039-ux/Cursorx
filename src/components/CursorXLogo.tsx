@@ -1,8 +1,10 @@
 import { cn } from "@/lib/utils";
+import logoUrl from "@/assets/cursorx-logo.png";
 
 /**
- * CursorX brand mark — a rounded cursor pointer with an "X" facet,
- * rendered with the indigo→violet→cyan accent gradient.
+ * CursorX brand mark — the app logo rendered inside the rounded
+ * accent container. The image fills the container so size,
+ * positioning and corner radius match the previous mark.
  */
 export function CursorXLogo({ className }: { className?: string }) {
   return (
@@ -12,19 +14,13 @@ export function CursorXLogo({ className }: { className?: string }) {
         className,
       )}
     >
-      <svg
-        viewBox="0 0 24 24"
-        className="size-[18px] text-white"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
+      <img
+        src={logoUrl}
+        alt=""
         aria-hidden="true"
-      >
-        <path d="M3 3l7.07 16.97l2.51-7.39l7.39-2.51L3 3z" fill="currentColor" />
-      </svg>
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-white/10" />
+        draggable={false}
+        className="size-full object-cover"
+      />
     </div>
   );
 }
