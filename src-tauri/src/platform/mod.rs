@@ -47,18 +47,13 @@ impl TargetPlatform {
 
     /// Whether this platform can globally replace the system cursor.
     pub const fn supports_system_cursor(self) -> bool {
-        matches!(self, TargetPlatform::Windows)
+        matches!(self, TargetPlatform::Windows | TargetPlatform::Macos)
     }
 
     /// Human-readable limitation for platforms that cannot change system cursors.
     pub const fn limitation(self) -> Option<&'static str> {
         match self {
-            TargetPlatform::Windows | TargetPlatform::Linux => None,
-            TargetPlatform::Macos => Some(
-                "macOS does not allow third-party apps to replace the global system \
-                 cursor. You can preview and manage cursor packs here, and apply them \
-                 only on Windows.",
-            ),
+            TargetPlatform::Windows | TargetPlatform::Macos | TargetPlatform::Linux => None,
             TargetPlatform::Unknown => Some(
                 "This platform does not expose a global cursor API. Preview and \
                  management remain available.",
@@ -151,14 +146,16 @@ fn apply_guidance() -> Option<PlatformGuidance> {
     #[cfg(target_os = "macos")]
     {
         Some(PlatformGuidance {
-            title: "Cursor apply is not available on macOS".to_string(),
-            message: "macOS does not let third-party apps replace the global system \
-                      cursor. You can still install, preview, and favorite CursorX \
-                      Originals here — they apply instantly on Windows."
+            title: "Cursors apply via an overlay on macOS".to_string(),
+            message: "macOS does not let apps replace the system cursor directly, so \
+                      CursorX renders the selected pack in a global overlay that \
+                      follows your mouse across every app and space. CursorX just \
+                      needs to stay running in the background."
                 .to_string(),
             steps: vec![
-                "Open System Settings → Accessibility → Display to adjust cursor size and color.".to_string(),
-                "Use the button below to jump straight to that pane.".to_string(),
+                "The overlay hides the real cursor and draws the pack's cursor at the pointer.".to_string(),
+                "Keep CursorX open (the tray icon) for the cursor to keep showing.".to_string(),
+                "Adjust macOS cursor size and colour under Accessibility settings.".to_string(),
             ],
             action_label: Some("Open Accessibility settings".to_string()),
         })
